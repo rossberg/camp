@@ -611,7 +611,7 @@ Map.iter (fun k _ -> Printf.eprintf "  %s\n%!" k) !modifications;
           Log.update log !j (c', cols');
           if remove then Log.remove log i 1;
           Log.insert log (!j + 1)
-            (Array.of_list (List.filter_map (fun s2 ->
+            (Array.of_list (List.filter_map (fun (c'', s2) ->
               (* Suppress if sub entry already exists *)
               let found = ref false in
               let k = ref (!j + 1) in
@@ -619,7 +619,7 @@ Map.iter (fun k _ -> Printf.eprintf "  %s\n%!" k) !modifications;
                 found := (Log.text log !k to_col = s2);
                 incr k;
               done;
-              if !found then None else Some (entry c' [""; ""; ""; s2])
+              if !found then None else Some (entry c'' [""; ""; ""; s2])
             ) subs));
         )
       )
@@ -827,7 +827,7 @@ Printf.eprintf "from = %s\nto   = %s\nto'  = %s\n%!" (ops.item_path item) item_p
           Ui.warn_color st.geometry.ui,
           ops.set_item_path item (ops.item_path item),
           "(skipped)",
-          [item_path],
+          [Ui.warn_color st.geometry.ui, item_path],
           false
         )
       )
@@ -839,8 +839,14 @@ Printf.eprintf "from = %s\nto   = %s\nto'  = %s\n%!" (ops.item_path item) item_p
           incr success; decr fuzzy;
           update_info (info ());
         );
-        Some (Ui.text_color st.geometry.ui,
-          ops.set_item_path item item_path', item_path', [], true)
+        Some (
+          Ui.text_color st.geometry.ui,
+          ops.set_item_path item item_path',
+          item_path',
+          (if ops.item_path item = item_path then [] else
+            [Ui.warn_color st.geometry.ui, item_path]),
+          true
+        )
       )
       else None
     )
