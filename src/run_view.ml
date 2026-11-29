@@ -571,57 +571,95 @@ let modify ops (st : state) dir on_start on_pl on_pick =
       Iarray.sub columns ~pos: 1 ~len: (Iarray.length columns - 1),
       Iarray.append [|Iarray.get st.geometry.repair_log_columns 0|]
     in
+
     let entry c ss =
-      c, Iarray.map (fun s -> `Text s)
-        (Iarray.of_list (if ops.show_path then ss else List.tl ss))
+      let ss' = if ops.show_path then ss else List.tl ss in
+      c, Iarray.map (fun s -> `Text s) (Iarray.of_list ss')
     in
+    let super_entry c pl pos p p' =
+      assert (p <> "");
+      entry c [pl; Data.string_of_pos (pos + 1); p; p']
+    in
+    let sub_entry c p' =
+      entry c [""; ""; ""; p']
+    in
+    let is_sub_entry log i =
+      Log.text log i from_col = ""
+    in
+    let find_super_entry log i =
+      let j = ref i in
+      while is_sub_entry log !j do decr j done;
+      !j
+    in
+    let find_sub_entry log i p' =
+      assert (not (is_sub_entry log i));
+      let found = ref false in
+      let j = ref (i + 1) in
+      while not !found && is_sub_entry log !j do
+        found := (Log.text log !j to_col = p');
+        incr j;
+      done;
+      if !found then Some (!j - 1) else None
+    in
+    let pl_path_pos log i =
+      assert (not (is_sub_entry log i));
+      (if ops.show_path then Log.text log i 0 else ops.dir_path dir),
+      Data.pos_of_string (Log.text log i pos_col) - 1
+    in
+    let item_path log i =
+      Log.text log i from_col
+    in
+    let item_path' log i =
+      Log.text log i to_col
+    in
+    let extend_log log pl c pos p p' subs =
+      let entries = super_entry c pl pos p p' :: List.map (sub_entry c) subs in
+      Log.append log (Array.of_list entries)
+    in
+    let update_log log i pl pos p c p' remove_subs add_subs =
+      assert (not (is_sub_entry log i));
+      Log.update log i (super_entry c pl pos p p');
+      List.iter (fun p' ->
+        Option.iter (fun j -> Log.remove log j 1) (find_sub_entry log i p')
+      ) remove_subs;
+      Log.insert log (i + 1) (Array.of_list
+        (List.filter_map (fun (c', p') ->
+          (* Suppress if sub entry already exists *)
+          match find_sub_entry log i p' with
+          | None -> Some (sub_entry c' p')
+          | Some _ -> None
+        ) add_subs)
+      );
+    in
+
     let close b (log : Log.t) =
       st.geometry.repair_log_columns <- mk_columns (Iarray.map fst log.columns);
       Library.end_log st.library;
       ops.final b;
     in
+
     let log = Log.make (Some heading) columns (close true)
-      (fun log i ->  (* on_click *)
+      (fun log j ->  (* on_click *)
         (* Click on log entry: pick choice if available *)
         if Api.Mouse.is_pressed `Left then
         if not !ready then error_flash st else
-        let j = ref i in
-        while Log.text log !j from_col = "" do decr j done;
-        let path =
-          if ops.show_path then Log.text log !j 0 else ops.dir_path dir in
-        let pos =
-          int_of_string (String.drop_last 1 (Log.text log !j pos_col)) - 1 in
-Printf.eprintf "[click] path=%s pos=%d\n%!" path pos;
-Map.iter (fun k _ -> Printf.eprintf "  %s\n%!" k) !modifications;
-        let dir', items, items' = Map.find path !modifications in
-        on_pick (fun s -> log.info <- s) (Option.get !started) path
-          pos (ops.nth_item items pos) (ops.item_path (ops.nth_item items' pos))
-          (Log.text log i to_col) |>
-        Option.iter (fun (c', item'', text, subs, remove) ->
+        let i = find_super_entry log j in
+        let pl, pos = pl_path_pos log i in
+        let dir', items, items' = Map.find pl !modifications in
+        let item''_opt =
+          on_pick (update_log log i pl pos (item_path log i))
+            (fun s -> log.info <- s)
+            (Option.get !started) pl pos
+            (ops.nth_item items pos) (ops.item_path (ops.nth_item items' pos))
+            (item_path' log j)
+        in
+        Option.iter (fun item'' ->
           let items'' = 
             ops.mapi_items
               (fun k item' -> if k = pos then item'' else item') items'
           in
-          modifications :=
-            Map.add path (dir', items, items'') !modifications;
-          let _c, cols = log.table.entries.(!j) in
-          let cols' =
-            Iarray.mapi (fun k x -> if k = to_col then `Text text else x) cols
-          in
-          Log.update log !j (c', cols');
-          if remove then Log.remove log i 1;
-          Log.insert log (!j + 1)
-            (Array.of_list (List.filter_map (fun (c'', s2) ->
-              (* Suppress if sub entry already exists *)
-              let found = ref false in
-              let k = ref (!j + 1) in
-              while not !found && Log.text log !k from_col = "" do
-                found := (Log.text log !k to_col = s2);
-                incr k;
-              done;
-              if !found then None else Some (entry c'' [""; ""; ""; s2])
-            ) subs));
-        )
+          modifications := Map.add pl (dir', items, items'') !modifications;
+        ) item''_opt;
       )
       (fun log (i_opt, _) ->  (* on_menu *)
         if not !ready then error_flash st else
@@ -688,24 +726,19 @@ Map.iter (fun k _ -> Printf.eprintf "  %s\n%!" k) !modifications;
       let info = ref "" in
       ops.iter_dir (fun dir ->
         if log.cancel then raise Cancel;
-        let path = ops.dir_path dir in
-        log.info <- !info ^ " " ^ spin st ^ " " ^ path;
+        let pl = ops.dir_path dir in
+        let spin () = log.info <- (*!info ^ " " ^*) spin st ^ " " ^ pl in
+        let update_info s = info := s; spin () in
+        spin ();
         if ops.is_pl dir then
         (
-          protect path (fun () ->
-            let extended = ref false in
-            let extend_log c pos s1 s2 subs =
-              extended := true;
-              Log.append log
-                (Array.of_list
-                  (entry c [path; string_of_int (pos + 1) ^ "."; s1; s2] ::
-                    List.map (fun s2 -> entry c [""; ""; ""; s2]) subs)
-                )
-            in
+          protect pl (fun () ->
             let items = ops.load dir in
-            let items' = on_pl extend_log ((:=) info) started' path items in
-            if !extended then
-              modifications := Map.add path (dir, items, items') !modifications
+            let items'_opt =
+              on_pl (extend_log log pl) update_info started' pl items in
+            Option.iter (fun items' ->
+              modifications := Map.add pl (dir, items, items') !modifications
+            ) items'_opt
           )
         )
       ) dir;
@@ -738,7 +771,6 @@ Map.iter (fun k _ -> Printf.eprintf "  %s\n%!" k) !modifications;
           if path <> "" then
           (
             Option.iter (fun dir ->
-Printf.eprintf "[rescan %s]\n%!" path;
               Library.rescan_dirs st.library `Quick [|dir|];
             ) (Library.find_dir st.library path)
           );
@@ -753,6 +785,7 @@ let modify_simple f ops (st : state) dir =
   modify ops st dir
     ignore  (* on_start *)
     (fun extend_log update_info () path items ->  (* on_pl *)
+      let old_count = !count in
       let items' =
         ops.mapi_items (fun i item ->
           let path = ops.item_path item in
@@ -761,14 +794,14 @@ let modify_simple f ops (st : state) dir =
           (
             incr count;
             extend_log (Ui.text_color st.geometry.ui) i path path' [];
+            update_info (fmt "%d entries to be updated" !count);
             ops.set_item_path item path'
           )
         ) items
       in
-      update_info (fmt "%d entries to be updated" !count);
-      items'
+      if !count = old_count then None else Some items'
     )
-    (fun _ _ _ _ _ _ _ -> None)  (* on_pick *)
+    (fun _ _ _ _ _ _ _ _ -> None)  (* on_pick *)
 
 let modify_absolute st = modify_simple M3u.absolute_path st
 let modify_relative st = modify_simple M3u.relative_path st
@@ -795,41 +828,41 @@ let modify_repair ops (st : state) dir =
       map
     )
     (fun extend_log update_info map path items ->  (* on_pl *)
-      ops.mapi_items (fun i item ->
-        let item_path = ops.item_path item in
-        let item', color, path', paths' =
-          match Library.repair_path map (File.dir path) item_path with
-          | `Ok -> item, Ui.text_color, item_path, []
-          | `Replace track ->
-            incr success; ops.set_item item track, Ui.text_color, track.path, []
-          | `Missing -> incr fail; item, Ui.error_color, "(not found)", []
-          | `Ambiguous tracks ->
-            incr fuzzy; item, Ui.warn_color, "(ambiguous)",
-              List.map (fun (track : Data.track) -> track.path) tracks
-        in
-        if path' <> item_path then
-        (
-          update_info (info ());
-          extend_log (color st.geometry.ui) i item_path path' paths';
-        );
-        item'
-      ) items
+      let change = ref false in
+      let items' =
+        ops.mapi_items (fun i item ->
+          let item_path = ops.item_path item in
+          let item', color, path', paths' =
+            match Library.repair_path map (File.dir path) item_path with
+            | `Ok -> item, Ui.text_color, item_path, []
+            | `Replace track ->
+              incr success; ops.set_item item track, Ui.text_color, track.path, []
+            | `Missing -> incr fail; item, Ui.error_color, "(not found)", []
+            | `Ambiguous tracks ->
+              incr fuzzy; item, Ui.warn_color, "(ambiguous)",
+                List.map (fun (track : Data.track) -> track.path) tracks
+          in
+          if path' <> item_path then
+          (
+            change := true;
+            update_info (info ());
+            extend_log (color st.geometry.ui) i item_path path' paths';
+          );
+          item'
+        ) items
+      in
+      if not !change then None else Some items'
     )
-    (fun update_info map path _pos item item_path item_path' ->  (* on_pick *)
+    (fun update_log update_info map path _pos item item_path item_path' ->  (* on_pick *)
       let base_path = File.dir path in
-Printf.eprintf "from = %s\nto   = %s\nto'  = %s\n%!" (ops.item_path item) item_path item_path';
       if item_path = item_path' then
       (
         (* Unpick *)
         decr success; incr fuzzy;
         update_info (info ());
-        Some (
-          Ui.warn_color st.geometry.ui,
-          ops.set_item_path item (ops.item_path item),
-          "(skipped)",
-          [Ui.warn_color st.geometry.ui, item_path],
-          false
-        )
+        update_log (Ui.warn_color st.geometry.ui) "(skipping)"
+          [] [Ui.warn_color st.geometry.ui, item_path];
+        Some (ops.set_item_path item (ops.item_path item))
       )
       else if Library.repair_path map base_path item_path' = `Ok then
       (
@@ -839,14 +872,10 @@ Printf.eprintf "from = %s\nto   = %s\nto'  = %s\n%!" (ops.item_path item) item_p
           incr success; decr fuzzy;
           update_info (info ());
         );
-        Some (
-          Ui.text_color st.geometry.ui,
-          ops.set_item_path item item_path',
-          item_path',
+        update_log (Ui.text_color st.geometry.ui) item_path' [item_path']
           (if ops.item_path item = item_path then [] else
-            [Ui.warn_color st.geometry.ui, item_path]),
-          true
-        )
+            [Ui.warn_color st.geometry.ui, item_path]);
+        Some (ops.set_item_path item item_path')
       )
       else None
     )

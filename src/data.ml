@@ -360,6 +360,8 @@ let pos_artist_title = function
     | _, _ ->
       Option.map (fun (artist, title) -> -1, artist, title) (artist_title rest)
 
+let string_of_pos x = string_of_int x ^ "."
+let pos_of_string x = int_of_string (String.drop_last 1 x)
 
 let nonzero zero f x = if x = zero then "" else f x
 let nonzero_int w x = nonzero 0 (fmt "%*d" w) x (* leading spaces for sorting *)
