@@ -434,9 +434,11 @@ let replace_map pl map all =
   let entries = pl.table.entries in
   Array.iteri (fun i (track : track) ->
     if all || is_selected pl i then
-      Option.iter (fun track' ->
-        entries.(i) <- {track' with pos = track.pos}
-      ) (Map.find_opt track.path map)
+      match Map.find_opt track.path map with
+      | None -> deselect pl i i
+      | Some track' ->
+        entries.(i) <- {track' with pos = track.pos};
+        select pl i i;
   ) entries
 
 

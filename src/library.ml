@@ -1935,9 +1935,11 @@ let replace_map lib map all =
   let entries = lib.tracks.entries in
   Array.iteri (fun i (track : track) ->
     if all || is_selected lib i then
-      Option.iter (fun track' ->
-        entries.(i) <- {track' with pos = track.pos}
-      ) (Map.find_opt track.path map)
+      match Map.find_opt track.path map with
+      | None -> deselect lib i i
+      | Some track' ->
+        entries.(i) <- {track' with pos = track.pos};
+        select lib i i;
   ) entries
 
 

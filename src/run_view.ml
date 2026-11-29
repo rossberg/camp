@@ -595,7 +595,7 @@ let modify ops (st : state) dir on_start on_pl on_pick menu =
       assert (not (is_sub_entry log i));
       let found = ref false in
       let j = ref (i + 1) in
-      while not !found && is_sub_entry log !j do
+      while not !found && !j < Log.length log && is_sub_entry log !j do
         found := (Log.text log !j to_col = p');
         incr j;
       done;
@@ -961,12 +961,11 @@ let modify_view modify editable (st : state) view all =
     dir_path = Fun.const "";
     load = (fun (module View : View) -> View.(if all then tracks it else selected it));
     save = (fun (module View : View) tracks tracks' ->
-      if all then View.(replace_all it tracks') else
-        let map = ref Map.empty in
-        Array.iter2 (fun (track : Data.track) track' ->
-          map := Map.add track.path track' !map
-        ) tracks tracks';
-        View.(replace_map it !map all)
+      let map = ref Map.empty in
+      Array.iter2 (fun (track : Data.track) (track' : Data.track) ->
+        if track.path <> track'.path then map := Map.add track.path track' !map
+      ) tracks tracks';
+      View.(replace_map it !map all)
     );
     nth_item = Array.get;
     mapi_items = Array.mapi;
@@ -977,9 +976,10 @@ let modify_view modify editable (st : state) view all =
     final = (fun b -> if b && not lib_shown then Run_control.toggle_library st);
   } st view
 
-let _relative_view = modify_view modify_relative false
-let _driveless_view = modify_view modify_driveless false
-let _absolute_view = modify_view modify_absolute false
+let absolute_view = modify_view modify_absolute false
+let relative_view = modify_view modify_relative false
+let driveless_view = modify_view modify_driveless false
+let portable_view = modify_view modify_portable false
 let repair_view = modify_view modify_repair true
 
 

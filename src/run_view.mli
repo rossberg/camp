@@ -65,3 +65,9 @@ val relative_dir : State.t -> Library.dir -> unit
 val driveless_dir : State.t -> Library.dir -> unit
 val portable_dir : State.t -> Library.dir -> unit
 val repair_dir : State.t -> Library.dir -> unit
+
+val absolute_view : State.t -> view -> bool -> unit
+val relative_view : State.t -> view -> bool -> unit
+val driveless_view : State.t -> view -> bool -> unit
+val portable_view : State.t -> view -> bool -> unit
+val repair_view : State.t -> view -> bool -> unit

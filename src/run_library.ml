@@ -222,22 +222,30 @@ let playlists_avail (st : state) =
   | None -> false
   | Some dir -> Data.exists_dir Data.is_playlist dir
 
-let playlists_modify f st dir_opt = Option.iter (f st) dir_opt
+let playlists_modify f g (st : state) dir_opt =
+  Option.iter (fun dir ->
+    let lib = st.library in
+    if Option.exists ((==) dir) lib.current
+    && Library.current_is_plain_playlist lib then
+      g st (Run_view.tracks_view st) true
+    else
+      f st dir
+  ) dir_opt
 
 let absolute_playlist_avail = playlists_avail
-let absolute_playlist = playlists_modify Run_view.absolute_dir
+let absolute_playlist = Run_view.(playlists_modify absolute_dir absolute_view)
 
 let relative_playlist_avail = playlists_avail
-let relative_playlist = playlists_modify Run_view.relative_dir
+let relative_playlist = Run_view.(playlists_modify relative_dir relative_view)
 
 let driveless_playlist_avail = playlists_avail
-let driveless_playlist = playlists_modify Run_view.driveless_dir
+let driveless_playlist = Run_view.(playlists_modify driveless_dir driveless_view)
 
 let portable_playlist_avail = playlists_avail
-let portable_playlist = playlists_modify Run_view.portable_dir
+let portable_playlist = Run_view.(playlists_modify portable_dir portable_view)
 
 let repair_playlist_avail = playlists_avail
-let repair_playlist = playlists_modify Run_view.repair_dir
+let repair_playlist = Run_view.(playlists_modify repair_dir repair_view)
 
 
 (* Drag & Drop *)
