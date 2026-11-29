@@ -558,37 +558,35 @@ let run_browser (st : state) =
         `Entry (c, "Turn Playlist" ^ pls ^ " Relative...", Layout.KeyBind.na, relative_playlist_avail st),
           (fun () -> relative_playlist st st.library.current);
       |];
-      (if not (Sys.win32 || Sys.cygwin) then [||] else
-        [|
-          `Entry (c, "Turn Playlist" ^ pls ^ " Driveless...", Layout.KeyBind.na, driveless_playlist_avail st),
-            (fun () -> driveless_playlist st st.library.current);
-          `Entry (c, "Turn Playlist" ^ pls ^ " Portable...", Layout.KeyBind.na, portable_playlist_avail st),
-            (fun () -> portable_playlist st st.library.current);
-        |]
-      );
+      if not (Sys.win32 || Sys.cygwin) then [||] else
+      [|
+        `Entry (c, "Turn Playlist" ^ pls ^ " Driveless...", Layout.KeyBind.na, driveless_playlist_avail st),
+          (fun () -> driveless_playlist st st.library.current);
+        `Entry (c, "Turn Playlist" ^ pls ^ " Portable...", Layout.KeyBind.na, portable_playlist_avail st),
+          (fun () -> portable_playlist st st.library.current);
+      |];
       [|
         `Separator, ignore;
         `Entry (c, "Search...", Layout.KeyBind.search, lib.current <> None),
           (fun () -> State.focus_edit st lib.search);
       |];
-      (if lib.current = None then [||] else
-        [|
-          `Separator, ignore;
-          `Entry (c, "Copy View", Layout.KeyBind.na, copy_view_avail st),
-            (fun () -> copy_view st);
-          `Entry (c, "Paste View", Layout.KeyBind.na, paste_view_avail st),
-            (fun () -> paste_view st);
-          `Entry (c, "Apply View to All Subfolders", Layout.KeyBind.na, propagate_view_avail st),
-            (fun () -> propagate_view st);
-        |]
+      if lib.current = None then [||] else
+      [|
+        `Separator, ignore;
+        `Entry (c, "Copy View", Layout.KeyBind.na, copy_view_avail st),
+          (fun () -> copy_view st);
+        `Entry (c, "Paste View", Layout.KeyBind.na, paste_view_avail st),
+          (fun () -> paste_view st);
+        `Entry (c, "Apply View to All Subfolders", Layout.KeyBind.na, propagate_view_avail st),
+          (fun () -> propagate_view st);
+      |];
 (*
-        Iarray.map (fun (parent : dir) ->
-          let target = if parent.parent = None then "" else " Subfolders of " ^ parent.name in
-          `Entry (c, "Apply View to All" ^ target, Layout.KeyBind.na, propagate_view_avail st parent),
-            (fun () -> propagate_view st parent);
-        ) (Iarray.of_list (current :: Library.find_parents lib current))
+      Iarray.map (fun (parent : dir) ->
+        let target = if parent.parent = None then "" else " Subfolders of " ^ parent.name in
+        `Entry (c, "Apply View to All" ^ target, Layout.KeyBind.na, propagate_view_avail st parent),
+          (fun () -> propagate_view st parent);
+      ) (Iarray.of_list (current :: Library.find_parents lib current));
 *)
-      );
     ])
   );
 

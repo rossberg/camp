@@ -555,7 +555,7 @@ let error_flash (st : state) =
   let (module WindowUi) = Option.get st.layout in
   WindowUi.Library.Log.error_box ()
 
-let modify ops (st : state) dir on_start on_pl on_pick =
+let modify ops (st : state) dir on_start on_pl on_pick menu =
   ignore (Domain.spawn (fun () ->
     let modifications = ref Map.empty in
     let started = ref None in
@@ -631,6 +631,14 @@ let modify ops (st : state) dir on_start on_pl on_pick =
         ) add_subs)
       );
     in
+    let update_modifications pl pos item'' =
+      modifications :=
+        Map.update pl (Option.map (fun (dir, items, items') ->
+          let items'' = ops.mapi_items
+            (fun i item' -> if i = pos then item'' else item') items' in
+          (dir, items, items'')
+        )) !modifications
+    in
 
     let close b (log : Log.t) =
       st.geometry.repair_log_columns <- mk_columns (Iarray.map fst log.columns);
@@ -653,32 +661,45 @@ let modify ops (st : state) dir on_start on_pl on_pick =
             (ops.nth_item items pos) (ops.item_path (ops.nth_item items' pos))
             (item_path' log j)
         in
-        Option.iter (fun item'' ->
-          let items'' = 
-            ops.mapi_items
-              (fun k item' -> if k = pos then item'' else item') items'
-          in
-          modifications := Map.add pl (dir', items, items'') !modifications;
-        ) item''_opt;
+        Option.iter (update_modifications pl pos) item''_opt
       )
-      (fun log (i_opt, _) ->  (* on_menu *)
+      (fun log (j_opt, _) ->  (* on_menu *)
         if not !ready then error_flash st else
-        Option.iter (fun i ->
+        Option.iter (fun j ->
           (* Right-click on log entry: open context menu *)
           let lib = st.library in
+          let i = find_super_entry log j in
+          let pl, pos = pl_path_pos log i in
           let c = Ui.text_color st.geometry.ui in
           let text1 = Log.text log i from_col in
           let text = if text1 <> "" then text1 else Log.text log i to_col in
           let search = search_of_name File.(remove_extension (name text)) in
-          Table.select log.table i i;
+          Table.select log.table j j;
+          let dir', items, items' = Map.find pl !modifications in
+          let menu =
+            menu (update_log log i pl pos (item_path log i))
+              (fun s -> log.info <- s)
+              (Option.get !started) pl pos
+              (ops.nth_item items pos) (ops.item_path (ops.nth_item items' pos))
+              (item_path' log j)
+          in
           Run_popup.command_menu st (Iarray.concat
           [
+            Iarray.map (fun (entry, f) ->
+              entry, fun () ->
+                Table.deselect_all log.table;
+                Option.iter (update_modifications pl pos) (f ())
+            ) menu;
+            if menu = [||] then [||] else
+            [|
+              `Separator, ignore;
+            |];
             if not ops.show_path then [||] else
             [|
               `Entry (c, "Show Playlist", Layout.KeyBind.na, true),
               (fun () ->
                 Table.deselect_all log.table;
-                let dir_opt = Library.find_dir lib (Log.text log i 0) in
+                let dir_opt = Library.find_dir lib pl in
                 Option.iter (fun dir ->
                   Library.fold_dir lib dir false;
                   Option.iter (Library.select_dir lib)
@@ -688,9 +709,9 @@ let modify ops (st : state) dir on_start on_pl on_pick =
               );
               `Separator, ignore;
             |];
-            Iarray.init (Iarray.length lib.root.children + 1) (fun j ->
+            Iarray.init (Iarray.length lib.root.children + 1) (fun k ->
               let dir =
-                if j = 0 then lib.root else Iarray.get lib.root.children (j - 1) in
+                if k = 0 then lib.root else Iarray.get lib.root.children (k - 1) in
               `Entry (c, "Search in " ^ dir.name, Layout.KeyBind.na, true),
               fun () ->
                 Table.deselect_all log.table;
@@ -699,12 +720,11 @@ let modify ops (st : state) dir on_start on_pl on_pick =
                 Library.set_search lib (String.concat " " (List.map Query.quote search));
                 close false log;
             );
-            (match web_search_entries st search with
+            match web_search_entries st search with
             | [||] -> [||]
             | entries -> Iarray.append [|`Separator, ignore|] entries
-            );
           ])
-        ) i_opt
+        ) j_opt
       )
     in
     Library.start_log st.library log;
@@ -802,6 +822,7 @@ let modify_simple f ops (st : state) dir =
       if !count = old_count then None else Some items'
     )
     (fun _ _ _ _ _ _ _ _ -> None)  (* on_pick *)
+    (fun _ _ _ _ _ _ _ _ -> [||])  (* menu *)
 
 let modify_absolute st = modify_simple M3u.absolute_path st
 let modify_relative st = modify_simple M3u.relative_path st
@@ -817,6 +838,24 @@ let modify_repair ops (st : state) dir =
       (if !fail = 0 then [] else [fmt "%d entries not found" !fail]) @
       (if !fuzzy = 0 then [] else [fmt "%d entries ambiguous or skipped" !fuzzy])
     in String.concat ", " ss
+  in
+  let unpick update_log update_info _map _base_path item item_path =
+    decr success; incr fuzzy;
+    update_info (info ());
+    update_log (Ui.warn_color st.geometry.ui) "(skipping)"
+      [] [Ui.warn_color st.geometry.ui, item_path];
+    Some (ops.set_item_path item (ops.item_path item))
+  in
+  let pick update_log update_info map base_path item item_path item_path' =
+    if Library.repair_path map base_path item_path <> `Ok then
+    (
+      incr success; decr fuzzy;
+      update_info (info ());
+    );
+    update_log (Ui.text_color st.geometry.ui) item_path' [item_path']
+      (if ops.item_path item = item_path then [] else
+        [Ui.warn_color st.geometry.ui, item_path]);
+    Some (ops.set_item_path item item_path')
   in
   modify ops st dir
     (fun log ->  (* on_start *)
@@ -856,28 +895,32 @@ let modify_repair ops (st : state) dir =
     (fun update_log update_info map path _pos item item_path item_path' ->  (* on_pick *)
       let base_path = File.dir path in
       if item_path = item_path' then
-      (
-        (* Unpick *)
-        decr success; incr fuzzy;
-        update_info (info ());
-        update_log (Ui.warn_color st.geometry.ui) "(skipping)"
-          [] [Ui.warn_color st.geometry.ui, item_path];
-        Some (ops.set_item_path item (ops.item_path item))
-      )
+        unpick update_log update_info map base_path item item_path
       else if Library.repair_path map base_path item_path' = `Ok then
-      (
-        (* Pick *)
-        if Library.repair_path map base_path item_path <> `Ok then
-        (
-          incr success; decr fuzzy;
-          update_info (info ());
-        );
-        update_log (Ui.text_color st.geometry.ui) item_path' [item_path']
-          (if ops.item_path item = item_path then [] else
-            [Ui.warn_color st.geometry.ui, item_path]);
-        Some (ops.set_item_path item item_path')
-      )
-      else None
+        pick update_log update_info map base_path item item_path item_path'
+      else
+        None
+    )
+    (fun update_log update_info map path _pos item item_path item_path' ->  (* menu *)
+      let base_path = File.dir path in
+      let c = Ui.text_color st.geometry.ui in
+      if item_path = item_path' then
+      [|
+        `Entry (c, "Skip", Layout.KeyBind.na, true),
+        fun () ->
+          unpick update_log update_info map base_path item item_path
+      |]
+      else if Library.repair_path map base_path item_path' = `Ok then
+      [|
+        `Entry (c, "Pick as Replacement", Layout.KeyBind.na, true),
+        fun () ->
+          pick update_log update_info map base_path item item_path item_path'
+      |]
+      else
+      [|
+        `Entry (c, "Skip", Layout.KeyBind.na, false),
+        fun () -> None
+      |]
     )
 
 
@@ -1319,12 +1362,12 @@ let list_menu (st : state) view cell_searches row_searches =
       `Entry (c, "Rescan" ^ quant, Layout.KeyBind.rescan, rescan_avail st view),
         (fun () -> rescan st (get_tracks ()));
     |];
-    (if View.(table it) == st.playlist.table then [||] else
+    if View.(table it) == st.playlist.table then [||] else
     [|
       `Separator, ignore;
       `Entry (c, "Reorder as Sorted", Layout.KeyBind.reorder, reorder_avail st view),
         (fun () -> reorder st view);
-    |]);
+    |];
     [|
       `Separator, ignore;
       `Entry (c, "Select All", Layout.KeyBind.all, select_all_avail st view),
@@ -1337,13 +1380,12 @@ let list_menu (st : state) view cell_searches row_searches =
       `Entry (c, "Search...", Layout.KeyBind.search, search_avail st),
         (fun () -> search st);
     |];
-    (if cell_searches = [] || not (search_for_avail st) then [||] else
-      let s = String.concat " " (List.map (fun s -> "\"" ^ s ^ "\"") cell_searches) in
-      [|
-        `Entry (c, "Search for " ^ s, Layout.KeyBind.na, search_for_avail st),
-          (fun () -> search_for st cell_searches)
-      |]
-    );
+    if cell_searches = [] || not (search_for_avail st) then [||] else
+    [|
+       let s = String.concat " " (List.map (fun s -> "\"" ^ s ^ "\"") cell_searches) in
+      `Entry (c, "Search for " ^ s, Layout.KeyBind.na, search_for_avail st),
+        (fun () -> search_for st cell_searches)
+    |];
     web_search_entries st row_searches;
     [|
       `Separator, ignore;
@@ -1361,13 +1403,12 @@ let list_menu (st : state) view cell_searches row_searches =
         (fun () -> queue st view true);
     |];
 (*
-    (if View.modify_view = None then [||] else
-      [|
-        `Separator, ignore;
-        `Entry (c, "Customise Columns...", Layout.KeyBind.na, true),
-          (fun () -> header_menu st view);
-      |]
-    )
+    if View.modify_view = None then [||] else
+    [|
+      `Separator, ignore;
+      `Entry (c, "Customise Columns...", Layout.KeyBind.na, true),
+        (fun () -> header_menu st view);
+    |];
 *)
   ])
 
@@ -1398,12 +1439,12 @@ let edit_menu (st : state) view cell_searches row_searches pos_opt =
         if all then reverse_all_avail st view else reverse_avail st view),
         (fun () -> (if all then reverse_all else reverse) st view);
     |];
-    (if View.(table it) == st.playlist.table then [||] else
+    if View.(table it) == st.playlist.table then [||] else
     [|
       `Separator, ignore;
       `Entry (c, "Reorder as Sorted", Layout.KeyBind.reorder, reorder_avail st view),
         (fun () -> reorder st view);
-    |]);
+    |];
     [|
       `Separator, ignore;
       `Entry (c, "Cut", Layout.KeyBind.cut, cut_avail st view),
@@ -1456,7 +1497,7 @@ let edit_menu (st : state) view cell_searches row_searches pos_opt =
       `Entry (c, "Save Selection...", Layout.KeyBind.na, save_sel_avail st view),
         (fun () -> save_sel st view);
     |];
-    (if View.(table it) == st.playlist.table then [||] else
+    if View.(table it) == st.playlist.table then [||] else
     [|
       `Entry (c, "Save View...", Layout.KeyBind.save2, save_view_avail st view),
         (fun () -> save_view st view);
@@ -1469,7 +1510,7 @@ let edit_menu (st : state) view cell_searches row_searches pos_opt =
       `Entry (c, "Copy All from Playlist...", CopyUi.KeyBind.replace_lib,
         inherit_avail st view),
         (fun () -> inherit_ st view true);
-    |]);
+    |];
     [|
       `Separator, ignore;
       `Entry (c, "Export" ^ quant ^ " Files...", Layout.KeyBind.export, export_avail st view),
@@ -1478,22 +1519,20 @@ let edit_menu (st : state) view cell_searches row_searches pos_opt =
         (fun () -> export true st (get_tracks ()));
     |];
 (*
-    (if View.modify_view = None then [||] else
-      [|
-        `Separator, ignore;
-        `Entry (c, "Customise Columns...", Layout.KeyBind.na, true),
-          (fun () -> header_menu st view);
-      |]
-    )
+    if View.modify_view = None then [||] else
+    [|
+      `Separator, ignore;
+      `Entry (c, "Customise Columns...", Layout.KeyBind.na, true),
+        (fun () -> header_menu st view);
+    |];
 *)
-    (if View.(table it) != st.playlist.table then [||] else
+    if View.(table it) != st.playlist.table then [||] else
+    [|
+      `Separator, ignore;
       let s = if geo.playlist_headers then "Hide" else "Show" in
-      [|
-        `Separator, ignore;
-        `Entry (c, s ^ " Column Headers", Layout.KeyBind.na, true),
-          (fun () -> geo.playlist_headers <- not geo.playlist_headers);
-      |];
-    )
+      `Entry (c, s ^ " Column Headers", Layout.KeyBind.na, true),
+        (fun () -> geo.playlist_headers <- not geo.playlist_headers);
+    |];
   ])
 
 
