@@ -544,6 +544,21 @@ type ('dir, 'pl, 'item) pl_ops =
   final : bool -> unit;
 }
 
+type ('pl, 'item) log_extend_ops =
+{
+  extend_info : string -> unit;
+  extend_modifications : 'pl -> unit;
+  extend_log : Api.color -> int -> path -> path -> path list -> unit;
+}
+
+type ('pl, 'item) log_update_ops =
+{
+  update_info : string -> unit;
+  update_modifications : 'item -> unit;
+  update_log :
+    Api.color -> path -> path list -> Api.color -> path list -> unit;
+}
+
 exception Cancel
 
 let protect path f =
@@ -616,20 +631,24 @@ let modify ops (st : state) dir on_start on_pl on_pick menu =
       let entries = super_entry c pl pos p p' :: List.map (sub_entry c) subs in
       Log.append log (Array.of_list entries)
     in
-    let update_log log i pl pos p c p' remove_subs add_subs =
+    let update_log log i pl pos p c1 p' remove_subs c2 add_subs =
       assert (not (is_sub_entry log i));
-      Log.update log i (super_entry c pl pos p p');
+      Log.update log i (super_entry c1 pl pos p p');
       List.iter (fun p' ->
         Option.iter (fun j -> Log.remove log j 1) (find_sub_entry log i p')
       ) remove_subs;
       Log.insert log (i + 1) (Array.of_list
-        (List.filter_map (fun (c', p') ->
+        (List.filter_map (fun p' ->
           (* Suppress if sub entry already exists *)
           match find_sub_entry log i p' with
-          | None -> Some (sub_entry c' p')
+          | None -> Some (sub_entry c2 p')
           | Some _ -> None
         ) add_subs)
       );
+    in
+
+    let extend_modifications pl dir items items' =
+      modifications := Map.add pl (dir, items, items') !modifications
     in
     let update_modifications pl pos item'' =
       modifications :=
@@ -654,14 +673,15 @@ let modify ops (st : state) dir on_start on_pl on_pick menu =
         let i = find_super_entry log j in
         let pl, pos = pl_path_pos log i in
         let dir', items, items' = Map.find pl !modifications in
-        let item''_opt =
-          on_pick (update_log log i pl pos (item_path log i))
-            (fun s -> log.info <- s)
-            (Option.get !started) pl pos
-            (ops.nth_item items pos) (ops.item_path (ops.nth_item items' pos))
-            (item_path' log j)
+        let logops =
+          { update_info = (fun s -> log.info <- s);
+            update_modifications = update_modifications pl pos;
+            update_log = update_log log i pl pos (item_path log i);
+          }
         in
-        Option.iter (update_modifications pl pos) item''_opt
+        on_pick logops (Option.get !started) pl pos
+          (ops.nth_item items pos) (ops.item_path (ops.nth_item items' pos))
+          (item_path' log j)
       )
       (fun log (j_opt, _) ->  (* on_menu *)
         if not !ready then error_flash st else
@@ -676,19 +696,21 @@ let modify ops (st : state) dir on_start on_pl on_pick menu =
           let search = search_of_name File.(remove_extension (name text)) in
           Table.select log.table j j;
           let dir', items, items' = Map.find pl !modifications in
+          let logops =
+            { update_info = (fun s -> log.info <- s);
+              update_modifications = update_modifications pl pos;
+              update_log = update_log log i pl pos (item_path log i);
+            }
+          in
           let menu =
-            menu (update_log log i pl pos (item_path log i))
-              (fun s -> log.info <- s)
-              (Option.get !started) pl pos
+            menu logops (Option.get !started) pl pos
               (ops.nth_item items pos) (ops.item_path (ops.nth_item items' pos))
               (item_path' log j)
           in
           Run_popup.command_menu st (Iarray.concat
           [
             Iarray.map (fun (entry, f) ->
-              entry, fun () ->
-                Table.deselect_all log.table;
-                Option.iter (update_modifications pl pos) (f ())
+              entry, fun () -> Table.deselect_all log.table; f ()
             ) menu;
             if menu = [||] then [||] else
             [|
@@ -748,17 +770,18 @@ let modify ops (st : state) dir on_start on_pl on_pick menu =
         if log.cancel then raise Cancel;
         let pl = ops.dir_path dir in
         let spin () = log.info <- (*!info ^ " " ^*) spin st ^ " " ^ pl in
-        let update_info s = info := s; spin () in
         spin ();
         if ops.is_pl dir then
         (
           protect pl (fun () ->
             let items = ops.load dir in
-            let items'_opt =
-              on_pl (extend_log log pl) update_info started' pl items in
-            Option.iter (fun items' ->
-              modifications := Map.add pl (dir, items, items') !modifications
-            ) items'_opt
+            let logops =
+              { extend_info = (fun s -> info := s; spin ());
+                extend_modifications = extend_modifications pl dir items;
+                extend_log = extend_log log pl;
+              }
+            in
+            on_pl logops started' pl items
           )
         )
       ) dir;
@@ -804,7 +827,7 @@ let modify_simple f ops (st : state) dir =
   let count = ref 0 in
   modify ops st dir
     ignore  (* on_start *)
-    (fun extend_log update_info () path items ->  (* on_pl *)
+    (fun logops () path items ->  (* on_pl *)
       let old_count = !count in
       let items' =
         ops.mapi_items (fun i item ->
@@ -813,16 +836,16 @@ let modify_simple f ops (st : state) dir =
           if path = path' then item else
           (
             incr count;
-            extend_log (Ui.text_color st.geometry.ui) i path path' [];
-            update_info (fmt "%d entries to be updated" !count);
+            logops.extend_log (Ui.text_color st.geometry.ui) i path path' [];
+            logops.extend_info (fmt "%d entries to be updated" !count);
             ops.set_item_path item path'
           )
         ) items
       in
-      if !count = old_count then None else Some items'
+      if !count <> old_count then logops.extend_modifications items'
     )
-    (fun _ _ _ _ _ _ _ _ -> None)  (* on_pick *)
-    (fun _ _ _ _ _ _ _ _ -> [||])  (* menu *)
+    (fun _ _ _ _ _ _ _ -> ())  (* on_pick *)
+    (fun _ _ _ _ _ _ _ -> [||])  (* menu *)
 
 let modify_absolute st = modify_simple M3u.absolute_path st
 let modify_relative st = modify_simple M3u.relative_path st
@@ -839,23 +862,29 @@ let modify_repair ops (st : state) dir =
       (if !fuzzy = 0 then [] else [fmt "%d entries ambiguous or skipped" !fuzzy])
     in String.concat ", " ss
   in
-  let unpick update_log update_info _map _base_path item item_path =
+  let unpick logops _map _base_path item item_path =
     decr success; incr fuzzy;
-    update_info (info ());
-    update_log (Ui.warn_color st.geometry.ui) "(skipping)"
-      [] [Ui.warn_color st.geometry.ui, item_path];
-    Some (ops.set_item_path item (ops.item_path item))
+    let c = Ui.warn_color st.geometry.ui in
+    logops.update_info (info ());
+    logops.update_log c "(skipping)" [] c [item_path];
+    logops.update_modifications (ops.set_item_path item (ops.item_path item))
   in
-  let pick update_log update_info map base_path item item_path item_path' =
+  let pick logops map base_path item item_path item_path' =
     if Library.repair_path map base_path item_path <> `Ok then
     (
       incr success; decr fuzzy;
-      update_info (info ());
+      logops.update_info (info ());
     );
-    update_log (Ui.text_color st.geometry.ui) item_path' [item_path']
-      (if ops.item_path item = item_path then [] else
-        [Ui.warn_color st.geometry.ui, item_path]);
-    Some (ops.set_item_path item item_path')
+    let c1 = Ui.text_color st.geometry.ui in
+    let c2 = Ui.warn_color st.geometry.ui in
+    logops.update_log c1 item_path' [item_path'] c2
+      (if ops.item_path item = item_path then [] else [item_path]);
+    logops.update_modifications (ops.set_item_path item item_path')
+  in
+  let load logops map base_path item item_path =
+    Run_filesel.filesel st `File `Read "" "" (fun item_path' ->
+      pick logops map base_path item item_path item_path'
+    )
   in
   modify ops st dir
     (fun log ->  (* on_start *)
@@ -866,14 +895,14 @@ let modify_repair ops (st : state) dir =
       log.info <- "";
       map
     )
-    (fun extend_log update_info map path items ->  (* on_pl *)
+    (fun logops map pl items ->  (* on_pl *)
       let change = ref false in
       let items' =
         ops.mapi_items (fun i item ->
-          let item_path = ops.item_path item in
+          let path = ops.item_path item in
           let item', color, path', paths' =
-            match Library.repair_path map (File.dir path) item_path with
-            | `Ok -> item, Ui.text_color, item_path, []
+            match Library.repair_path map (File.dir pl) path with
+            | `Ok -> item, Ui.text_color, path, []
             | `Replace track ->
               incr success; ops.set_item item track, Ui.text_color, track.path, []
             | `Missing -> incr fail; item, Ui.error_color, "(not found)", []
@@ -881,45 +910,46 @@ let modify_repair ops (st : state) dir =
               incr fuzzy; item, Ui.warn_color, "(ambiguous)",
                 List.map (fun (track : Data.track) -> track.path) tracks
           in
-          if path' <> item_path then
+          if path' <> path then
           (
             change := true;
-            update_info (info ());
-            extend_log (color st.geometry.ui) i item_path path' paths';
+            logops.extend_info (info ());
+            logops.extend_log (color st.geometry.ui) i path path' paths'
           );
           item'
         ) items
       in
-      if not !change then None else Some items'
+      if !change then logops.extend_modifications items'
     )
-    (fun update_log update_info map path _pos item item_path item_path' ->  (* on_pick *)
+    (fun logops map path _pos item item_path item_path' ->  (* on_pick *)
       let base_path = File.dir path in
       if item_path = item_path' then
-        unpick update_log update_info map base_path item item_path
+        unpick logops map base_path item item_path
       else if Library.repair_path map base_path item_path' = `Ok then
-        pick update_log update_info map base_path item item_path item_path'
-      else
-        None
+        pick logops map base_path item item_path item_path'
     )
-    (fun update_log update_info map path _pos item item_path item_path' ->  (* menu *)
+    (fun logops map path _pos item item_path item_path' ->  (* menu *)
       let base_path = File.dir path in
       let c = Ui.text_color st.geometry.ui in
       if item_path = item_path' then
       [|
         `Entry (c, "Skip", Layout.KeyBind.na, true),
-        fun () ->
-          unpick update_log update_info map base_path item item_path
+        (fun () -> unpick logops map base_path item item_path);
+        `Entry (c, "Load...", Layout.KeyBind.na, true),
+        (fun () -> load logops map base_path item item_path);
       |]
       else if Library.repair_path map base_path item_path' = `Ok then
       [|
         `Entry (c, "Pick as Replacement", Layout.KeyBind.na, true),
         fun () ->
-          pick update_log update_info map base_path item item_path item_path'
+          pick logops map base_path item item_path item_path'
       |]
       else
       [|
         `Entry (c, "Skip", Layout.KeyBind.na, false),
-        fun () -> None
+          ignore;
+        `Entry (c, "Load...", Layout.KeyBind.na, true),
+          (fun () -> load logops map base_path item item_path);
       |]
     )
 
@@ -973,7 +1003,15 @@ let modify_view modify editable (st : state) view all =
     item_path = (fun (track : Data.track) -> track.path);
     set_item_path = (fun (track : Data.track) path -> {track with path});
     set_item = (fun (track : Data.track) track' -> {track' with pos = track.pos});
-    final = (fun b -> if b && not lib_shown then Run_control.toggle_library st);
+    final = (fun b ->
+      if b && not lib_shown then Run_control.toggle_library st;
+      let (module View : View) = view in
+      View.focus st;
+      let tab = View.(table it) in
+      Option.iter (fun i ->
+        Table.adjust_vscroll tab i View.line View.page;
+      ) (Table.first_selected tab)
+    );
   } st view
 
 let absolute_view = modify_view modify_absolute false
