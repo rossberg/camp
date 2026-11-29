@@ -228,6 +228,7 @@ val browser :
   rich_table_style ->  (* gutter_w unused *)
   ('a, cached) Table.t ->                         (* data *)
   (int -> int * bool option * color * string) ->  (* entry generator *)
+  bool ->                                         (* active *)
     browser_action
 
 val browser_entry_text_area :

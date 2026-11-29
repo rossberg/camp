@@ -338,7 +338,7 @@ let run_browser (st : state) =
   in
 
   let dir = Library.selected_dir lib in
-  (match BrowserUi.table browser pp_entry with
+  (match BrowserUi.table browser pp_entry (lib.log = None) with
   | `None | `Scroll | `Move _ | `Abort -> ()
 
   | `Select ->

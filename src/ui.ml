@@ -1950,7 +1950,7 @@ let adjust_cache ui tab w h =
     buf
 
 let rich_table ui owner area (sty : rich_table_style) cols header_opt
-  (tab : _ Table.t) pp_row =
+  (tab : _ Table.t) pp_row : rich_table_action =
   assert (sty.has_heading = Option.is_some header_opt);
   let p, ax, ay, aw, ah = area in
   let rh = sty.text_h + 2 * sty.pad_h in
@@ -2360,7 +2360,7 @@ let browser_entry_text_area ui area sty (tab : _ Table.t) i nest folded =
   and dy = (i - tab.vscroll) * (sty.text_h + 2 * sty.pad_h) in
   (p, x + dx, y + dy + sty.pad_h, (if w < 0 then w else w - dx), sty.text_h)
 
-let browser ui owner area sty (tab : _ Table.t) pp_entry =
+let browser ui owner area sty (tab : _ Table.t) pp_entry active =
   let cols : _ iarray = [|-1, `Left|] in
   let pp_row i : _ * _ iarray =
     let nest, folded, c, name = pp_entry i in
@@ -2371,6 +2371,11 @@ let browser ui owner area sty (tab : _ Table.t) pp_entry =
   (match rich_table ui owner area sty cols None tab pp_row with
   | `None -> `None
   | `Scroll -> `Scroll
+
+  | _ when not active ->
+    Table.reset_selected tab selected;  (* override *)
+    `None
+
   | `Move i -> `Move i
   | `Drag (i, motion, traj) -> `Drag (i, motion, traj)
   | `Drop -> `Drop

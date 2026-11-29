@@ -77,7 +77,7 @@ let run (st : state) =
   in
 
   let dir = Filesel.selected_dir fs in
-  (match FileselUi.Dirs.table dirs pp_entry with
+  (match FileselUi.Dirs.table dirs pp_entry true with
   | `None | `Scroll | `Move _ | `Drag _ | `Drop | `Abort -> ()
 
   | `Select ->

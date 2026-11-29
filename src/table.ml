@@ -157,9 +157,14 @@ let first_selected tab = IntSet.min_elt_opt tab.selected
 let last_selected tab = IntSet.max_elt_opt tab.selected
 let is_selected tab i = IntSet.mem i tab.selected
 
+let max_sel_range tab =
+  if num_selected tab = 0 then None else
+  Some (Option.get (first_selected tab), Option.get (last_selected tab))
+
 let reset_selected tab sel =
   dirty tab;
-  tab.selected <- sel
+  tab.selected <- sel;
+  tab.sel_range <- max_sel_range tab
 
 let selected tab =
   let d = ref 0 in
@@ -167,10 +172,6 @@ let selected tab =
     while not (is_selected tab (i + !d)) do incr d done;
     tab.entries.(i + !d)
   )
-
-let max_sel_range tab =
-  if num_selected tab = 0 then None else
-  Some (Option.get (first_selected tab), Option.get (last_selected tab))
 
 let select_all tab =
 if length tab = 2983 then
