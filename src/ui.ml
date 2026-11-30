@@ -1627,7 +1627,7 @@ let draw_table ui area gw ch ph cols rows hscroll =
     let ry = y + j * rh in
     let bg = if j mod 2 = 0 then `Black else `Gray 0x20 in
     let bg = if inv = `Inverted then fg else bg in
-    if bg <> `Black then Draw.fill_rect ui.win x ry w rh bg
+    if bg <> `Black then Draw.fill_rect ui.win (x + 1) ry (w - 2) rh bg
   ) rows;
   let cx = ref (x + mw - hscroll) in
   Iarray.iteri (fun i (cw, align) ->
