@@ -282,9 +282,10 @@ let run (st : state) =
 
   (* Volume control *)
   let toggle_mute (st : state) =
-    Control.mute st.control (not st.control.mute)
+    Control.mute st.control (not st.control.mute);
+    Popup.volume_change st.popup (Unix.gettimeofday ());
   in
-  if ControlUi.Info.Mute.button () then
+  if ControlUi.Info.Mute.(button () || button2 focus) then
   (
     (* Click on mute label: toggle muting *)
     toggle_mute st;
@@ -292,7 +293,10 @@ let run (st : state) =
 
   let shift_volume (st : state) delta =
     if delta <> 0.0 then
-      Control.volume st.control (ctl.volume +. 0.05 *. delta)
+    (
+      Control.volume st.control (ctl.volume +. 0.05 *. delta);
+      Popup.volume_change st.popup (Unix.gettimeofday ());
+    )
   in
   let vol_mouse = ControlUi.Info.Volume.bar ctl.volume in
   (* Hack to overlap volume bar with mute button. *)

@@ -229,7 +229,7 @@ open Audio_file
 (* Base types *)
 
 type path = File.path
-type time = File.time
+type time = float
 
 
 (* Geometry helpers *)
@@ -1063,6 +1063,7 @@ type key =
   | `None
   | `Char of char
   | `Local of char
+  | `Num of char
   | `Arrow of dir
   | `Page of face
   | `End of face
@@ -1317,6 +1318,22 @@ struct
     | `Backspace -> Raylib.Key.Backspace
     | `Delete -> Raylib.Key.Delete
     | `Insert -> Raylib.Key.Insert
+    | `Num '0' -> Raylib.Key.Kp_0
+    | `Num '1' -> Raylib.Key.Kp_1
+    | `Num '2' -> Raylib.Key.Kp_2
+    | `Num '3' -> Raylib.Key.Kp_3
+    | `Num '4' -> Raylib.Key.Kp_4
+    | `Num '5' -> Raylib.Key.Kp_5
+    | `Num '6' -> Raylib.Key.Kp_6
+    | `Num '7' -> Raylib.Key.Kp_7
+    | `Num '8' -> Raylib.Key.Kp_8
+    | `Num '9' -> Raylib.Key.Kp_9
+    | `Num '.' -> Raylib.Key.Kp_decimal
+    | `Num '+' -> Raylib.Key.Kp_add
+    | `Num '-' -> Raylib.Key.Kp_subtract
+    | `Num '*' -> Raylib.Key.Kp_multiply
+    | `Num '/' -> Raylib.Key.Kp_divide
+    | `Num '=' -> Raylib.Key.Kp_equal
     | `F 1 -> Raylib.Key.F1
     | `F 2 -> Raylib.Key.F2
     | `F 3 -> Raylib.Key.F3
@@ -1329,7 +1346,7 @@ struct
     | `F 10 -> Raylib.Key.F10
     | `F 11 -> Raylib.Key.F11
     | `F 12 -> Raylib.Key.F12
-    | `F _ -> failwith "Api.Key.key"
+    | `Num _ | `F _ -> failwith "Api.Key.key"
     | `Shift `Left -> Raylib.Key.Left_shift
     | `Shift `Right -> Raylib.Key.Right_shift
     | `Command `Left -> Raylib.Key.(if is_mac then Left_super else Left_control)
@@ -1393,6 +1410,7 @@ struct
     | `Backspace -> "Back"  (* "⌫" *)
     | `Delete -> "Del"  (* "⌦" *)
     | `Insert -> "Ins"  (* "⎀" *) (* "⁁" *)
+    | `Num c -> name (`Char c)
     | `F n -> "F" ^ string_of_int n
     | `Shift `Left -> "LShift"  (* "L⇧" *)
     | `Shift `Right -> "RShift"  (* "R⇧" *)

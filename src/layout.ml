@@ -11,6 +11,7 @@ struct
 
   let na = ([], `None)
   let plain ch = ([], `Char ch)
+  let num ch = ([], `Num ch)
   let shift ch = ([`Shift], `Char ch)
   let cmd' ch = ([`Command], `Char ch)
   let cmd ch = ([`Command], `Local ch)
@@ -32,6 +33,9 @@ struct
   let mute = plain '0'
   let vol_up = plain '+'
   let vol_dn = plain '-'
+  let mute2 = num '0'
+  let vol_up2 = num '+'
+  let vol_dn2 = num '-'
 
   let next = ([], `Tab)
   let prev = ([`Shift], `Tab)
@@ -377,8 +381,10 @@ struct
 
         module Key =
         struct
-          let up = focus_key KeyBind.vol_up
-          let down = focus_key KeyBind.vol_dn
+          let up focus =
+            focus_key KeyBind.vol_up focus || focus_key KeyBind.vol_up2 focus
+          let down focus =
+            focus_key KeyBind.vol_dn focus || focus_key KeyBind.vol_dn2 focus
         end
       end
 
@@ -391,10 +397,11 @@ struct
         let y = Volume.y + Volume.h - h
         let area = (p, x, y, w, h)
 
-        let text b =
-          Ui.color_text g.ui (p, x, y, w, h) `Center `Red `Inverted b "MUTE"
-        let button () = Ui.invisible_button g.ui "mute_but" area [] KeyBind.mute true
+        let text b = Ui.color_text g.ui area `Center `Red `Inverted b "MUTE"
+        let button () =
+          Ui.invisible_button g.ui "mute_but" area [] KeyBind.mute true
         let drag () = Ui.drag g.ui "mute_drag" area (0, 0)
+        let button2 = focus_key KeyBind.mute2
       end
 
       (* Seek bar *)
@@ -1106,6 +1113,22 @@ struct
     let line1 = line 2
     let line2 = line 1
     let time = Ui.time g.ui (p, 0, 0, -1, text') `Right
+
+    module Volume =
+    struct
+      let x, y = 3 * sx 4, 0
+      let w, h = Control.Info.Volume.(3 * w, 3 * h)
+      let bar = Ui.volume_bar g.ui "vol_bar" (p, x, y, w, h) (smin 3)
+    end
+
+    module Mute =
+    struct
+      let w, h = Control.Info.Mute.(3 * w, 3 * h)
+      let x = Volume.x - 3 * sx 4
+      let y = Volume.y + Volume.h - h
+      let text b =
+        Ui.color_text g.ui (p, x, y, w, h) `Center `Red `Inverted b "MUTE"
+    end
 
     let close () = Ui.key g.ui KeyBind.cancel true
     let exit () = Ui.key g.ui KeyBind.leave true

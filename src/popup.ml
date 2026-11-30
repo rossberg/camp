@@ -1,5 +1,7 @@
 (* Pop-up Menu *)
 
+type time = float
+
 type menu =
 {
   mutable hscroll : int;
@@ -25,6 +27,7 @@ type t =
 {
   mutable kind : [`Menu of menu | `Zoom of zoom | `Custom of custom] option;
   mutable fullscreen : bool;
+  mutable volume_change : time;
 }
 
 
@@ -34,6 +37,7 @@ let make () =
   {
     kind = None;
     fullscreen = false;
+    volume_change = 0.0;
   }
 
 
@@ -41,7 +45,8 @@ let make () =
 
 let clear pop =
   pop.kind <- None;
-  pop.fullscreen <- false
+  pop.fullscreen <- false;
+  pop.volume_change <- 0.0
 
 let set_menu pop items op =
   pop.kind <- Some (`Menu {hscroll = 0; vscroll = 0; items; op});
@@ -60,8 +65,8 @@ let set_custom pop l s valid ok =
   pop.kind <- Some (`Custom {name; expr; valid; ok});
   pop.fullscreen <- false
 
-let fullscreen pop b =
-  pop.fullscreen <- b
+let fullscreen pop b = pop.fullscreen <- b
+let volume_change pop t = pop.volume_change <- t
 
 
 (* Validation *)

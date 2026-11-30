@@ -1,5 +1,7 @@
 (* Pop-up Menu *)
 
+type time = float
+
 type menu =
 {
   mutable hscroll : int;
@@ -25,6 +27,7 @@ type t = private
 {
   mutable kind : [`Menu of menu | `Zoom of zoom | `Custom of custom] option;
   mutable fullscreen : bool;
+  mutable volume_change : time;
 }
 
 
@@ -39,6 +42,7 @@ val set_custom : t -> string -> string ->
   (string -> bool) -> (string -> string -> unit) -> unit
 
 val fullscreen : t -> bool -> unit
+val volume_change : t -> time -> unit
 
 
 (* Validation *)

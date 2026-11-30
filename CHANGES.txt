@@ -8,6 +8,9 @@ Library:
 - [new] Context menus include web searches on relevant sites
 - [fix] Crash when currently selected directory is gone after browser refresh
 
+Visualisations:
+- [new] Visual feedback when changing volume
+
 
 === 0.9.8 (2026-11-22) ===
 

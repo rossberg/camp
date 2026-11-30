@@ -192,7 +192,7 @@ let run_menu (st : state) (menu : Popup.menu) =
     menu.vscroll <- v
 
 
-let run_zoom (st : state) (zoom : Popup.zoom) fullscreened =
+let run_zoom (st : state) (zoom : Popup.zoom) =
   let geo = st.geometry in
   let ctl = st.control in
 
@@ -232,7 +232,7 @@ let run_zoom (st : state) (zoom : Popup.zoom) fullscreened =
   let var = (zoom = Current) in
   let vis = if zoom = Current then ctl.zoom else `Cover in
 
-  if fullscreened then
+  if st.popup.fullscreen then
   (
     let (module WindowUi) = Option.get st.layout in
     let module Fullscreen = WindowUi.Fullscreen() in
@@ -273,6 +273,12 @@ let run_zoom (st : state) (zoom : Popup.zoom) fullscreened =
 
     Fullscreen.background ();
     Run_visualization.run st vis_area vis ctl.zoom_buffer img_opt;
+
+    if st.popup.volume_change > Unix.gettimeofday () -. 4.0 then
+    (
+      ignore (Fullscreen.Volume.bar st.control.volume);
+      Fullscreen.Mute.text st.control.mute;
+    );
 
     if geo.zoom_info then
     (
@@ -373,7 +379,10 @@ let run_zoom (st : state) (zoom : Popup.zoom) fullscreened =
         );
         let vol_delta = snd (Fullscreen.wheel ()) in
         if vol_delta <> 0.0 then  (* cf. Run_control.shift_volume *)
-          Control.volume st.control (ctl.volume +. 0.05 *. vol_delta)
+        (
+          Control.volume st.control (ctl.volume +. 0.05 *. vol_delta);
+          Popup.volume_change st.popup (Unix.gettimeofday ());
+        )
       );
       if !exit_full then
       (
@@ -537,6 +546,6 @@ let run_custom (st : state) (custom : Popup.custom) =
 let run (st : state) =
   match st.popup.kind with
   | None -> ()
-  | Some (`Zoom zoom) -> run_zoom st zoom st.popup.fullscreen
+  | Some (`Zoom zoom) -> run_zoom st zoom
   | Some (`Menu menu) -> run_menu st menu
   | Some (`Custom custom) -> run_custom st custom

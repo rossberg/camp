@@ -200,6 +200,7 @@ type key =
   | `None
   | `Char of char   (* key wrt English keyboard *)
   | `Local of char  (* key wrt local keyboard mapping *)
+  | `Num of char    (* key on num pad *)
   | `Arrow of dir
   | `Page of face
   | `End of face
