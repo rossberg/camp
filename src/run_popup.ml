@@ -517,12 +517,10 @@ let run_custom (st : state) (custom : Popup.custom) =
   let expr_color =
     Ui.(if custom.valid custom.expr.text then text_color else error_color) in
 
-  CustomUi.Name.box ();
-  let _ = CustomUi.Name.edit custom.name in
+  let _ = CustomUi.name custom.name in
   if custom.name.focus then Edit.defocus custom.expr;
 
-  CustomUi.Text.box ();
-  let _ = CustomUi.Text.edit (expr_color geo.ui) custom.expr in
+  let _ = CustomUi.text (expr_color geo.ui) custom.expr in
   if custom.expr.focus then Edit.defocus custom.name;
 
   let ok = CustomUi.Key.(ok () || ok2 ()) in

@@ -179,7 +179,6 @@ let run (st : state) =
 
   (* Input *)
   FileselUi.Input.label ();
-  FileselUi.Input.box ();
   if FileselUi.Input.button () then
   (
     (* Click on File label: clear search *)

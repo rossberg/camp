@@ -1350,11 +1350,10 @@ let find_pos ui x h font s =
   in find 0
 
 
-let edit_text ui owner area ph s scroll selection c focus =
+let edit_text ui owner area s scroll selection c focus =
   let (x, y, w, h), status = widget ui (Some owner) area no_modkey in
   let len = String.length s in
-  let ch = max 1 (h - 2 * ph) in
-  let font = font ui ch in
+  let font = font ui h in
 
   let focus' = focus || status = `Pressed in
   let selection' =
@@ -1401,7 +1400,7 @@ let edit_text ui owner area ph s scroll selection c focus =
   match selection' with
   | None ->
     Draw.clip ui.win x y w h;
-    Draw.text ui.win (x - scroll) (y + ph) ch c font s;
+    Draw.text ui.win (x - scroll) y h c font s;
     Draw.unclip ui.win;
     s, scroll, None, Uchar.of_int 0
 
@@ -1411,9 +1410,9 @@ let edit_text ui owner area ph s scroll selection c focus =
     let sl = String.sub s 0 l in
     let sm = String.sub s l (r - l) in
     let sr = String.sub s r (len - r) in
-    let ws = Draw.text_spacing ui.win ch font in
-    let wl = Draw.text_width ui.win ch font sl + ws in
-    let wm = Draw.text_width ui.win ch font sm + ws in
+    let ws = Draw.text_spacing ui.win h font in
+    let wl = Draw.text_width ui.win h font sl + ws in
+    let wm = Draw.text_width ui.win h font sm + ws in
     let wt = if lprim >= sec then wl else wl + wm in
     let wc = 1 in
     let scroll' =
@@ -1424,19 +1423,19 @@ let edit_text ui owner area ph s scroll selection c focus =
     Draw.clip ui.win x y w h;
     if not focus' then
     (
-      Draw.text ui.win (x - scroll') (y + ph) ch c font s;
+      Draw.text ui.win (x - scroll') y h c font s;
     )
     else if l = r then
     (
-      Draw.text ui.win (x - scroll') (y + ph) ch c font s;
+      Draw.text ui.win (x - scroll') y h c font s;
       Draw.fill_rect ui.win (x - scroll' + wl) y 1 h c;
     )
     else
     (
       Draw.fill_rect ui.win (x - scroll' + wl) y wm h c;
-      Draw.text ui.win (x - scroll') (y + ph) ch c font sl;
-      Draw.text ui.win (x - scroll' + wl) (y + ph) ch `Black font sm;
-      Draw.text ui.win (x - scroll' + wl + wm) (y + ph) ch c font sr;
+      Draw.text ui.win (x - scroll') y h c font sl;
+      Draw.text ui.win (x - scroll' + wl) y h `Black font sm;
+      Draw.text ui.win (x - scroll' + wl + wm) y h c font sr;
     );
     Draw.unclip ui.win;
 
@@ -1545,10 +1544,20 @@ let edit_text ui owner area ph s scroll selection c focus =
       s, scroll', Some (lprim, rprim, sec), ch
 
 
-let rich_edit_text ui owner area ph highlight c (edit : Edit.t) =
-  let _, _, _, h = dim ui area in
+type rich_edit_text_style =
+  { pad_w : int;
+    pad_h : int;
+  }
+
+let rich_edit_text ui owner area style highlight c (edit : Edit.t) =
+  let x, y, w, h = dim ui area in
+  let x', y' = x + style.pad_w, y + style.pad_h in
+  let w', h' = max 1 (w - 2 * style.pad_w), max 1 (h - 2 * style.pad_h) in
+  let area' = (-1, x', y', w', h') in
+
+  Draw.fill_rect ui.win x y w h `Black;
   let s', scroll', sel', ch =
-    edit_text ui owner area ph edit.text edit.scroll edit.sel_range c edit.focus
+    edit_text ui owner area' edit.text edit.scroll edit.sel_range c edit.focus
   in
   if highlight && edit.focus then focus ui area (h / 2);
   if s' <> edit.text then
@@ -3022,6 +3031,8 @@ and item_focus_dy ui sty xr xmax = function
       (settings_focus_dy ui sty xr xmax settings)
 
 
+let edit_style = {pad_w = 1; pad_h = 1}
+
 let scrolled_area x y w h ymin ymax vscroll f =
   let y' = y - vscroll in
   if y' >= ymin && y' + h <= ymax then f (-1, x, y', w, h)
@@ -3088,7 +3099,7 @@ and draw_item ui sty owner xl xr y xmax ymin ymax vscroll = function
     scrolled_area xr y (xmax - xr) sty.item_h ymin ymax vscroll (fun area ->
       let s = ed.Edit.text in
       box ui area `Black;
-      ignore (rich_edit_text ui owner area 0 false color ed);
+      ignore (rich_edit_text ui owner area edit_style false color ed);
       if ed.focus then f ed;
       if s <> ed.text then g ed.text;
     );
@@ -3110,7 +3121,7 @@ and draw_item ui sty owner xl xr y xmax ymin ymax vscroll = function
       let prev = if n >= nmax then [] else [string_of_int (n + 1)] in
       let next = if n <= nmin then [] else [string_of_int (n - 1)] in
       Edit.set_history ed prev next;
-      ignore (rich_edit_text ui owner' area 0 false color ed);
+      ignore (rich_edit_text ui owner' area edit_style false color ed);
       if ed.focus then f ed;
       if s <> ed.text && valid () then
         g (int_of_string ed.text)

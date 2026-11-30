@@ -132,9 +132,15 @@ val trans_text : t -> area -> align -> color -> inversion -> bool -> string -> u
 val ticker : t -> area -> string -> unit
 
 (*
-val edit_text : t -> owner -> area -> int -> string -> int -> (int * int * int) option -> color -> bool -> string * int * (int * int * int) option * Uchar.t
+val edit_text : t -> owner -> area -> string -> int -> (int * int * int) option -> color -> bool -> string * int * (int * int * int) option * Uchar.t
 *)
-val rich_edit_text : t -> owner -> area -> int -> bool -> color -> Edit.t -> Uchar.t
+
+type rich_edit_text_style =
+  { pad_w : int;
+    pad_h : int;
+  }
+
+val rich_edit_text : t -> owner -> area -> rich_edit_text_style -> bool -> color -> Edit.t -> Uchar.t
 
 val button : t -> owner -> area -> ?protrude: bool -> modifier list * key -> bool -> bool option -> bool
 val labeled_button : t -> owner -> area -> ?protrude: bool -> int -> color -> string -> modifier list * key -> bool -> bool option -> bool

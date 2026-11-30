@@ -135,6 +135,11 @@ struct
   let subowner owner sub = owner ^ ":" ^ sub
   let idxowner owner i = owner ^ "_" ^ string_of_int i
 
+  let rich_edit_text_style : Ui.rich_edit_text_style =
+    { pad_w = pad_w g;
+      pad_h = pad_h g;
+    }
+
   let rich_table_style sh has_heading : Ui.rich_table_style =
     { gutter_w = gutter_w g;
       text_h = text_h g;
@@ -730,13 +735,12 @@ struct
       let x = margin + lw + sx 3
       let y = 2 * margin + iw + Toggle.h + lh
 
-      let box () = Ui.box g.ui (p, x, y, - div, line) `Black
       let label () =
         Ui.label g.ui (p, margin, y + (line - lh + sy 1)/2, lw, lh) `Left "SEARCH"
       let button () = Ui.mouse g.ui "search_but" (p, margin, y, lw, line) `Left
       let edit =
         Ui.rich_edit_text g.ui "search_edit"
-          (p, x + sx 2, y, - div - sx 2, line) padh true
+          (p, x, y, -div, line) rich_edit_text_style true
 
       let key = key KeyBind.search
       let context () = Ui.mouse g.ui "search_ctx" (p, x, y, -div, line) `Right
@@ -766,7 +770,8 @@ struct
       struct
         let area args = Ui.browser_entry_text_area g.ui area style args
         let box area = Ui.box g.ui area `Black
-        let edit area pad = Ui.rich_edit_text g.ui "name_edit" area pad true
+        let edit area pad =
+          Ui.rich_edit_text g.ui "name_edit" area rich_edit_text_style true
       end
 
       (* Divider *)
@@ -1013,11 +1018,9 @@ struct
         Ui.label g.ui (p, 0, footer + (line - lh + sy 1)/2, lw, lh) `Left "FILE"
       let button () =
         Ui.mouse g.ui "file_but" (p, margin, footer, lw, line) `Left
-      let box () =
-        Ui.box g.ui (p, lw, footer, -div, line) `Black
       let edit =
         Ui.rich_edit_text g.ui "file_edit"
-          (p, lw + 2, footer, - div - sx 2, line) padh true
+          (p, lw, footer, -div, line) rich_edit_text_style true
     end
 
     (* Buttons *)
@@ -1150,21 +1153,12 @@ struct
       Ui.popup g.ui "custom" (x, y, w, h) (zoom_margin g)
         (false, false, false) true
 
-    module Name =
-    struct
-      let box () = Ui.box g.ui (p, 0, 0, -1, line) (Ui.text_color g.ui)
-      let edit =
-        Ui.rich_edit_text g.ui (subowner "custom" "name_edit")
-          (p, gutter / 2, padh, - gutter / 2, text) padh true `Black
-    end
-
-    module Text =
-    struct
-      let box () = Ui.box g.ui (p, 0, line, -1, line) `Black
-      let edit =
-        Ui.rich_edit_text g.ui (subowner "custom" "text_edit")
-          (p, gutter / 2, padh + line + 2, - gutter / 2, text) padh false
-    end
+    let name =
+      Ui.rich_edit_text g.ui (subowner "custom" "name_edit")
+        (p, gutter/2, 0, -gutter/2, line) rich_edit_text_style true `Black
+    let text =
+      Ui.rich_edit_text g.ui (subowner "custom" "text_edit")
+        (p, gutter/2, line, -gutter/2, line) rich_edit_text_style false
 
     module Key =
     struct

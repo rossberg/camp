@@ -617,7 +617,7 @@ let run_browser (st : state) =
       State.focus_table st browser;
     )
     else if Api.Key.(is_released `Return || is_released `Enter)
-    || Api.Mouse.is_released `Left && not (Ui.mouse_over geo.ui area) then
+    || Api.Mouse.is_pressed `Left && not (Ui.mouse_over geo.ui area) then
     (
       Library.end_rename lib (dir.name <> lib.rename.text);
       dir.name <- lib.rename.text;
@@ -772,7 +772,6 @@ let run_browser (st : state) =
 
   (* Search *)
   LibraryUi.Search.label ();
-  LibraryUi.Search.box ();
 
   if LibraryUi.Search.key () then
   (
