@@ -153,7 +153,7 @@ let run (st : State.t) area vis buf img_opt =
     let len = Array.length data in
 
     Api.Draw.fill_rect win x y w h `Black;
-    let l = max 1 (smin 1 / 2) in
+    let l = max 1 (smin 1 / 3) in
     for i = 0 to w / l / 2 - 1 do
       let i = 2 * i in
       let v = if i < len then data.(i) else 0.0 in
