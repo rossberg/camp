@@ -142,8 +142,13 @@ type rich_edit_text_style =
 
 val rich_edit_text : t -> owner -> area -> rich_edit_text_style -> bool -> color -> Edit.t -> Uchar.t
 
+type button_label =
+  [ `Text of string
+  | `Pause | `Square | `Eject | `Left | `Right | `Up | `Down | `Bwd | `Fwd
+  ]
+
 val button : t -> owner -> area -> ?protrude: bool -> modifier list * key -> bool -> bool option -> bool
-val labeled_button : t -> owner -> area -> ?protrude: bool -> int -> color -> string -> modifier list * key -> bool -> bool option -> bool
+val labeled_button : t -> owner -> area -> ?protrude: bool -> int -> color -> button_label -> modifier list * key -> bool -> bool option -> bool
 val invisible_button : t -> owner -> area -> modifier list -> modifier list * key -> bool -> bool
 
 val progress_bar : t -> owner -> area -> int -> (float -> string * int * color) option -> float -> float

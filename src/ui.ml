@@ -1100,6 +1100,11 @@ let button ui owner area ?(protrude = true) modkey focus active =
   | None -> false
   | Some active -> if status = `Released then not active else active
 
+type button_label =
+  [ `Text of string
+  | `Pause | `Square | `Eject | `Left | `Right | `Up | `Down | `Bwd | `Fwd
+  ]
+
 let labeled_button ui owner area ?(protrude = true) hsym c txt modkey focus active =
   let (x, y, w, h), status = widget ui (Some owner) area modkey ~focus in
   let result = button ui owner area ~protrude modkey focus active in
@@ -1112,30 +1117,30 @@ let labeled_button ui owner area ?(protrude = true) hsym c txt modkey focus acti
   let xsym = (x + (w - hsym + 1)/2) in
   let ysym = (y + (h - hsym + 1)/2) + Bool.to_int (status = `Pressed) in
   (match txt with
-  | "" -> ()
-  | "[]" ->
+  | `Square ->
     Draw.fill_rect ui.win xsym ysym hsym hsym c
-  | "||" ->
+  | `Pause ->
     Draw.fill_rect ui.win xsym ysym (hsym/3) hsym c;
     Draw.fill_rect ui.win (xsym + hsym - hsym/3) ysym (hsym/3) hsym c;
-  | ">" ->
+  | `Right ->
     Draw.fill_arrow ui.win xsym ysym hsym hsym c `Right
-  | "<" ->
+  | `Left ->
     Draw.fill_arrow ui.win xsym ysym hsym hsym c `Left
-  | "/\\" ->
+  | `Up ->
     Draw.fill_arrow ui.win xsym ysym hsym hsym c `Up
-  | "\\/" ->
+  | `Down ->
     Draw.fill_arrow ui.win xsym ysym hsym hsym c `Down
-  | ">>" ->
+  | `Fwd ->
     Draw.fill_arrow ui.win xsym ysym (hsym/2 + 1) hsym c `Right;
     Draw.fill_arrow ui.win (xsym + hsym/2) ysym (hsym/2 + 1) hsym c `Right;
-  | "<<" ->
+  | `Bwd ->
     Draw.fill_arrow ui.win xsym ysym (hsym/2) hsym c `Left;
     Draw.fill_arrow ui.win (xsym + hsym/2) ysym (hsym/2) hsym c `Left;
-  | "^" ->
+  | `Eject ->
     Draw.fill_arrow ui.win xsym ysym hsym (hsym/2) c `Up;
     Draw.fill_rect ui.win xsym (ysym + hsym - hsym/3) hsym (hsym/3) c;
-  | s ->
+  | `Text s ->
+    if s <> "" then
     let c =
       match active with
       | None -> Color.darken semilit_alpha `White
@@ -3129,7 +3134,7 @@ and draw_item ui sty owner xl xr y xmax ymin ymax vscroll = function
     let xr' = xr + w1 + sty.pad_w in
     let sh = sty.item_h/2 in
     scrolled_area xr' y sty.item_h sty.item_h ymin ymax vscroll (fun area ->
-      if labeled_button ui (owner' ^ ":dn") area sh `White "\\/" no_modkey false (Some false)
+      if labeled_button ui (owner' ^ ":dn") area sh `White `Down no_modkey false (Some false)
       && n > nmin then
       (
         f ed;
@@ -3139,7 +3144,7 @@ and draw_item ui sty owner xl xr y xmax ymin ymax vscroll = function
     );
     let xr'' = xr' + sty.item_h in
     scrolled_area xr'' y sty.item_h sty.item_h ymin ymax vscroll (fun area ->
-      if labeled_button ui (owner' ^ ":up") area sh `White "/\\" no_modkey false (Some false)
+      if labeled_button ui (owner' ^ ":up") area sh `White `Up no_modkey false (Some false)
       && n < nmax then
       (
         f ed;
@@ -3178,7 +3183,7 @@ and draw_button ui sty owner x y xmax ymin ymax vscroll (name, f) =
   let tw = Draw.text_width ui.win sty.item_h (font ui sty.item_h) name in
   scrolled_area x y (tw + 2 * sty.margin) sty.item_h ymin ymax vscroll (fun area ->
     if
-      labeled_button ui (owner ^ ":" ^ name) area sty.label_h `White name
+      labeled_button ui (owner ^ ":" ^ name) area sty.label_h `White (`Text name)
         no_modkey false (Some false)
     then f ()
   );

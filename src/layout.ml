@@ -303,12 +303,12 @@ struct
           (p, margin + i * w, y, w, h) ~protrude: false (smin 10)
           (Ui.active_color g.ui) sym key
 
-      let bwd = mk_button 0 "<<" KeyBind.bwd
-      let play = mk_button 1 ">" KeyBind.play
-      let pause = mk_button 2 "||" KeyBind.pause
-      let stop = mk_button 3 "[]" KeyBind.stop
-      let fwd = mk_button 4 ">>" KeyBind.fwd
-      let eject = mk_button 5 "^" KeyBind.eject
+      let bwd = mk_button 0 `Bwd KeyBind.bwd
+      let play = mk_button 1 `Right KeyBind.play
+      let pause = mk_button 2 `Pause KeyBind.pause
+      let stop = mk_button 3 `Square KeyBind.stop
+      let fwd = mk_button 4 `Fwd KeyBind.fwd
+      let eject = mk_button 5 `Eject KeyBind.eject
 
       let shadow () =
         Ui.box g.ui (p, margin - smin 1, y, 6 * w + smin 3, h + smin 5) `Black
@@ -601,7 +601,7 @@ struct
 
         let button i j label key =
           Ui.labeled_button g.ui (idxowner "edit_but" j) (area i j)
-            (button_label_h g) (Ui.inactive_color g.ui) label key true
+            (button_label_h g) (Ui.inactive_color g.ui) (`Text label) key true
         let shift_button i j key =
           Ui.invisible_button g.ui (idxowner "edit_but" j) (area i j)
             [`Shift] key
@@ -657,7 +657,7 @@ struct
     let done_ () =
       Ui.labeled_button g.ui (subowner "settings" "done")
         (p, -margin - done_w, margin, -margin, done_h) (label_h g)
-        `White "DONE" KeyBind.na false (Some false)
+        `White (`Text "DONE") KeyBind.na false (Some false)
 
     let settings args =
       Ui.settings g.ui "settings"
@@ -787,7 +787,7 @@ struct
       let button i j label key =
         Ui.labeled_button g.ui (idxowner "ledit_but" j)
           (p, margin + i * sx 5 + j * w, -h, w, h) (button_label_h g)
-          (Ui.inactive_color g.ui) label key true
+          (Ui.inactive_color g.ui) (`Text label) key true
 
       let insert = button 0 0 "ADD" KeyBind.add_dir
       (*let remove = button 0 1 "DEL" KeyBind.deldir*)
@@ -909,7 +909,7 @@ struct
         let by = -bh
         let button i color label key =
           Ui.labeled_button g.ui (idxowner "log_but" i) (p', bx i, by, bw, bh)
-            (button_label_h g) (color g.ui) label key true
+            (button_label_h g) (color g.ui) (`Text label) key true
 
         let ok = button 0 Ui.active_color "OK" KeyBind.ok
         let ok2 () = Ui.key g.ui KeyBind.ok2 true
@@ -950,13 +950,13 @@ struct
 
         let button i j label key =
           Ui.labeled_button g.ui (idxowner "copy_but" j) (area i j)
-            (button_label_h g) (Ui.inactive_color g.ui) label key true
+            (button_label_h g) (Ui.inactive_color g.ui) (`Text label) key true
         let shift_button i j key =
           Ui.invisible_button g.ui (idxowner "copy_but" j) (area i j)
             [`Shift] key
 
-        let append_left = button 0 0 " < " KeyBind.append_left
-        let append_right = button 0 1 " > " KeyBind.append_right
+        let append_left = button 0 0 "<" KeyBind.append_left
+        let append_right = button 0 1 ">" KeyBind.append_right
         let replace_left = shift_button 0 0 KeyBind.replace_left
         let replace_right = shift_button 0 1 KeyBind.replace_right
 
@@ -1031,7 +1031,7 @@ struct
       let button i color label key =
         Ui.labeled_button g.ui (idxowner "sel_but" i)
           (Dirs.p, margin + i * bw, -bh, bw, bh)
-          (button_label_h g) (color g.ui) label key true
+          (button_label_h g) (color g.ui) (`Text label) key true
 
       let ok = button 0 Ui.active_color "OK" KeyBind.ok
       let overwrite = button 0 Ui.error_color "OVERWRITE" KeyBind.overwrite
