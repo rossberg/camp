@@ -45,9 +45,31 @@ type views =
   tracks : tracks_view;
 }
 
-type dir = views Data.dir
+type dir = views array Data.dir
 
-type scan =
+type cover =
+  | NoCover
+  | ScanCover
+  | ScannedCover of Meta.picture
+  | Cover of {image : Api.image; mutable last_use : int}
+
+type section =
+{
+  library : t;
+  index : int;
+  mutable current : dir option;
+  mutable error : string;
+  mutable error_time : time;
+  mutable refresh_time : time;
+  mutable query : Query.query option;
+  search : Edit.t;
+  browser : (dir, Cache.t) Table.t;
+  mutable artists : (artist, Cache.t) Table.t;
+  mutable albums : (album, Cache.t) Table.t;
+  mutable tracks : (track, Cache.t) Table.t;
+}
+
+and scan =
 {
   dir_queue : (bool * path * (unit -> bool)) Safe_queue.t;
   file_queue : (bool * path * (unit -> bool)) Safe_queue.t;
@@ -56,39 +78,24 @@ type scan =
   file_busy : string option Atomic.t;
   cover_busy : string option Atomic.t;
   completed : path option list Atomic.t;
-  artists_refresh : (bool * (unit -> unit)) option Atomic.t;
-  albums_refresh : (bool * (unit -> unit)) option Atomic.t;
-  tracks_refresh : (bool * (unit -> unit)) option Atomic.t;
-  artists_busy : bool Atomic.t;
-  albums_busy : bool Atomic.t;
-  tracks_busy : bool Atomic.t;
+  artists_refresh : (section * bool * (unit -> unit)) option Atomic.t;
+  albums_refresh : (section * bool * (unit -> unit)) option Atomic.t;
+  tracks_refresh : (section * bool * (unit -> unit)) option Atomic.t;
+  artists_busy : bool Atomic.t array;
+  albums_busy : bool Atomic.t array;
+  tracks_busy : bool Atomic.t array;
   changed : bool Atomic.t;
 }
 
-type cover =
-  | NoCover
-  | ScanCover
-  | ScannedCover of Meta.picture
-  | Cover of {image : Api.image; mutable last_use : int}
-
-type t =
+and t =
 {
   mutable root : dir;
-  mutable current : dir option;
-  mutable error : string;
-  mutable error_time : time;
-  mutable refresh_time : time;
-  mutable covers_shown : bool;
-  mutable renaming : int option;
+  mutable sections : section array;
   mutable log : Log.t option;
-  mutable query : Query.query option;
-  search : Edit.t;
+  mutable renaming : (section * int) option;
   rename : Edit.t;
-  browser : (dir, Cache.t) Table.t;
-  mutable artists : (artist, Cache.t) Table.t;
-  mutable albums : (album, Cache.t) Table.t;
-  mutable tracks : (track, Cache.t) Table.t;
   covers : cover Map.t Atomic.t;
+  mutable covers_shown : bool;
   mutable age_covers : (path * cover) Seq.t;
   mutable views_clip : views option;
   mutable views_dir_default : views;
@@ -98,7 +105,12 @@ type t =
 }
 
 
-let start_rename lib i = lib.renaming <- Some i
+let max_sections = 3
+
+
+(* Modals *)
+
+let start_rename lib sec i = lib.renaming <- Some (sec, i)
 let end_rename lib changed =
   lib.renaming <- None;
   if changed then Atomic.set lib.scan.changed true
@@ -115,17 +127,24 @@ let check msg b = if b then [] else [msg]
 let check_opt opt f = Option.value (Option.map f opt) ~default: []
 
 let ok lib =
-  Table.ok "browser" lib.browser @
-  Table.ok "tracks" lib.tracks @
+  List.concat_map (fun i ->
+    let sec = lib.sections.(i) in
+    let s = string_of_int i in
+    Table.ok ("browser " ^ s) sec.browser @
+    Table.ok ("artists " ^ s) sec.artists @
+    Table.ok ("albums " ^ s) sec.albums @
+    Table.ok ("tracks " ^ s) sec.tracks @
+    check "root folded" (not lib.root.view.(i).folded) @
+    check "browser nonempty" (Table.length sec.browser > 0) @
+    check "artists pos unset" (sec.artists.pos = None || sec.artists.pos = Some 0) @
+    check "albums pos unset" (sec.albums.pos = None || sec.albums.pos = Some 0) @
+    check "browser selection singular" (Table.num_selected sec.browser <= 1) @
+    check "browser selection consistent with current"
+      ( sec.current = None && Table.num_selected sec.browser = 0 ||
+        Option.get sec.current == (Table.selected sec.browser).(0) ) @
+    []
+  ) (List.init max_sections Fun.id) @
   check_opt lib.log Log.ok @
-  check "root folded" (not lib.root.view.folded) @
-  check "browser nonempty" (Table.length lib.browser > 0) @
-  check "artists pos unset" (lib.artists.pos = None || lib.artists.pos = Some 0) @
-  check "albums pos unset" (lib.albums.pos = None || lib.albums.pos = Some 0) @
-  check "browser selection singular" (Table.num_selected lib.browser <= 1) @
-  check "browser selection consistent with current"
-    ( lib.current = None && Table.num_selected lib.browser = 0 ||
-      Option.get lib.current == (Table.selected lib.browser).(0) ) @
   check "rename focus consistent" ((lib.renaming <> None) = lib.rename.focus) @
   []
 
@@ -221,7 +240,7 @@ let make_views () : views =
     tracks = copy_view tracks_default_view;
   }
 
-let root_default_views =
+let root_default_views _ =
   { (make_views ()) with
     folded = false;
     artists = make_view (Some `Table) artists_columns artists_sorting;
@@ -265,9 +284,9 @@ let update_views (views : views) (from : views) =
   update_view views.tracks from.tracks
 
 
-let make_views_for lib path : views =
+let make_views_for' lib path : views =
   if path = "" then
-    root_default_views
+    root_default_views ()
   else if is_playlist_path path || is_viewlist_path path then
     clone_views lib.views_playlist_default
 (*
@@ -277,16 +296,19 @@ let make_views_for lib path : views =
   else
     clone_views lib.views_dir_default
 
+let make_views_for lib path : views array =
+  Array.init max_sections (fun _ -> make_views_for' lib path)
+
 
 let try_refresh action busy =
   match Atomic.exchange action None with
   | None -> false
-  | Some (_, f) ->
+  | Some (sec, _, f) ->
     (try f () with exn ->
       Storage.log_exn "internal" exn "refreshing view");
-    Atomic.set busy false;  (* avoid race condition! *)
-    Option.iter (fun (keep_busy, _) ->
-      if keep_busy then Atomic.set busy true
+    Atomic.set busy.(sec.index) false;  (* avoid race condition! *)
+    Option.iter (fun (sec', keep_busy, _) ->
+      if sec' == sec && keep_busy then Atomic.set busy.(sec.index) true
     ) (Atomic.get action);
     true
 
@@ -326,9 +348,9 @@ let make_scan () =
       artists_refresh = Atomic.make None;
       albums_refresh = Atomic.make None;
       tracks_refresh = Atomic.make None;
-      artists_busy = Atomic.make false;
-      albums_busy = Atomic.make false;
-      tracks_busy = Atomic.make false;
+      artists_busy = Array.init max_sections (fun _ -> Atomic.make false);
+      albums_busy = Array.init max_sections (fun _ -> Atomic.make false);
+      tracks_busy = Array.init max_sections (fun _ -> Atomic.make false);
       changed = Atomic.make false;
     }
   in
@@ -348,26 +370,38 @@ let no_artists = Table.make 0
 let no_albums = Table.make 0
 let no_tracks = Table.make 0
 
-let make () =
-  let root = Data.make_dir "" None (-1) root_default_views in
-  root.name <- "All";
-  let lib =
+let make_section library index =
+  let sec =
     {
-      root;
+      library;
+      index;
       current = None;
       error = "";
       error_time = 0.0;
       refresh_time = infinity;
-      covers_shown = true;
-      renaming = None;
-      log = None;
       query = None;
       search = Edit.make 100;
-      rename = Edit.make 100;
       browser = Table.make 0;
       artists = no_artists;
       albums = no_albums;
       tracks = no_tracks;
+    }
+  in
+  Table.set sec.browser [|library.root|];
+  sec
+
+let make () =
+  let root_views = Array.init max_sections root_default_views in
+  let root = Data.make_dir "" None (-1) root_views in
+  root.name <- "All";
+  let lib =
+    {
+      root;
+      sections = [||];
+      log = None;
+      renaming = None;
+      rename = Edit.make 100;
+      covers_shown = true;
       covers = Atomic.make Map.empty;
       age_covers = Seq.empty;
       views_clip = None;
@@ -377,16 +411,17 @@ let make () =
       scan = make_scan ();
     }
   in
-  Table.set lib.browser [|root|];
+  lib.sections <- Array.init max_sections (make_section lib);
   ignore (Domain.spawn (saver lib));
   lib
 
 
 (* Error Messages *)
 
-let error lib msg =
-  lib.error <- msg;
-  lib.error_time <- Unix.gettimeofday ()
+let error lib sec_opt msg =
+  let sec = Option.value sec_opt ~default: lib.sections.(0) in
+  sec.error <- msg;
+  sec.error_time <- if msg = "" then infinity else Unix.gettimeofday ()
 
 
 (* Attributes *)
@@ -439,42 +474,42 @@ let attr_align attr = snd (attr_prop (attr :> any_attr_ex))
 
 (* View Helpers *)
 
-let current_is p lib =
-  match lib.current with
+let current_is p sec =
+  match sec.current with
   | None -> false
   | Some dir -> p dir
 
-let current_is_all lib = current_is Data.is_all lib
-let current_is_root lib = current_is Data.is_root lib
-let current_is_dir lib = current_is Data.is_dir lib
-let current_is_album lib = current_is Data.is_album lib
-let current_is_playlist lib = current_is Data.is_playlist lib
-let current_is_viewlist lib = current_is Data.is_viewlist lib
+let current_is_all = current_is Data.is_all
+let current_is_root = current_is Data.is_root
+let current_is_dir = current_is Data.is_dir
+let current_is_album = current_is Data.is_album
+let current_is_playlist = current_is Data.is_playlist
+let current_is_viewlist = current_is Data.is_viewlist
 
-let current_is_shown_playlist lib =
+let current_is_shown_playlist sec =
   current_is (fun (dir : dir) ->
-    dir.view.tracks.shown <> None && Data.is_playlist dir) lib
+    dir.view.(sec.index).tracks.shown <> None && Data.is_playlist dir) sec
 
-let current_is_shown_viewlist lib =
+let current_is_shown_viewlist sec =
   current_is (fun (dir : dir) ->
-    dir.view.tracks.shown <> None && Data.is_viewlist dir) lib
+    dir.view.(sec.index).tracks.shown <> None && Data.is_viewlist dir) sec
 
-let current_is_plain_playlist lib =
+let current_is_plain_playlist sec =
   current_is (fun (dir : dir) ->
-    lib.search.text = "" &&
-    not (Table.has_selection lib.artists) &&
-    not (Table.has_selection lib.albums) &&
-    dir.view.tracks.shown <> None && Data.is_playlist dir
+    sec.search.text = "" &&
+    not (Table.has_selection sec.artists) &&
+    not (Table.has_selection sec.albums) &&
+    dir.view.(sec.index).tracks.shown <> None && Data.is_playlist dir
 (*
     dir.view.tracks.sorting <> [] &&
     List.hd dir.view.tracks.sorting = (`Pos, `Asc)
 *)
-  ) lib
+  ) sec
 
 
-let artists_sorting (views : views) = views.artists.sorting
-let albums_sorting (views : views) = views.albums.sorting
-let tracks_sorting (views : views) = views.tracks.sorting
+let artists_sorting sec (views : views array) = views.(sec.index).artists.sorting
+let albums_sorting sec (views : views array) = views.(sec.index).albums.sorting
+let tracks_sorting sec (views : views array) = views.(sec.index).tracks.sorting
 
 
 (* Lookup *)
@@ -534,13 +569,15 @@ let has_track lib (track : track) =
 
 (* Search, part 1 *)
 
-let set_search' lib search =
-  if search <> lib.search.text then Edit.set lib.search search;
-  lib.error <- "";
-  lib.query <-
-    match Query.parse_query lib.search.text with
+let set_search' sec search =
+  if search <> sec.search.text then Edit.set sec.search search;
+  error sec.library (Some sec) "";
+  sec.query <-
+    match Query.parse_query sec.search.text with
     | Ok query -> Some query
-    | Error msg -> error lib (msg ^ " in search query"); Some Query.empty_query
+    | Error msg ->
+      error sec.library (Some sec) (msg ^ " in search query");
+      Some Query.empty_query
 
 
 (* Data Persistence *)
@@ -592,13 +629,21 @@ struct
       "tracks", view Data.Print.track_attr_ex x.tracks;
     ])
 
-  let dir (x : dir) = views false x.view
+  let dir (x : dir) =
+    if max_sections = 1 then
+      views false x.view.(0)
+    else
+      array (views false) x.view
 
-  let browse (x : dir) =
-    let rec tree (dir : dir) =
-      (dir.path, dir.view.folded) ::
-      List.concat_map tree (Iarray.to_list dir.children)
-    in map bool (tree x)
+  let browsers (x : dir) =
+    let rec tree i (dir : dir) =
+      (dir.path, dir.view.(i).folded) ::
+      List.concat_map (tree i) (Iarray.to_list dir.children)
+    in
+    if max_sections = 1 then
+      map bool (tree 0 x)
+    else
+      array (map bool) (Array.init max_sections (fun i -> tree i x))
 end
 
 module Parse =
@@ -633,23 +678,32 @@ struct
     )
 
   let dir u (dir : dir) =
-    views_noncustom dir.view u;
-    if dir.view.custom then
-    (
-      let view = dir.view in
-      let view' = views u in
-      view'.artists.table <- view.artists.table;
-      view'.albums.table <- view.albums.table;
-      view'.tracks.table <- view.tracks.table;
-      dir.view <- view';
-    )
+    let us = (array Fun.id ||| Array.make 1) u in
+    Array.iteri (fun i ui ->
+      if i < max_sections then
+      (
+        views_noncustom dir.view.(i) ui;
+        if dir.view.(i).custom then
+        (
+          let view = dir.view.(i) in
+          let view' = views ui in
+          view'.artists.table <- view.artists.table;
+          view'.albums.table <- view.albums.table;
+          view'.tracks.table <- view.tracks.table;
+          dir.view.(i) <- view';
+        )
+      )
+    ) us
 
-  let browse u =
-    let map = Map.of_list (map bool u) in
-    let rec tree (dir : dir) =
-      Option.iter (fun b -> dir.view.folded <- b) (Map.find_opt dir.path map);
-      Iarray.iter tree dir.children
-    in tree
+  let browsers u dir =
+    let map = Array.map Map.of_list
+      ((array (map bool) ||| (map bool >-> Array.make 1)) u) in
+    let rec tree i map (dir : dir) =
+      Option.iter (fun b ->
+        if i < Array.length dir.view then dir.view.(i).folded <- b
+      ) (Map.find_opt dir.path map);
+      Iarray.iter (tree i map) dir.children
+    in Array.iteri (fun i map -> tree i map dir) map
 end
 
 let sep_re = Str.(regexp (quote File.sep))
@@ -668,7 +722,7 @@ let dir_name dir =
 
 let save_dir _lib dir =
   let file = dir_name dir in
-  if dir.view.custom || not dir.view.folded then
+  if Array.exists (fun view -> view.custom || not view.folded) dir.view then
   (
     Storage.save_string file (fun () ->
       Text.print (Print.dir dir)
@@ -682,9 +736,11 @@ let save_dir _lib dir =
 
 let rec load_dir lib (dir : dir) =
   let views = make_views_for lib dir.path in
-  views.artists.table <- dir.view.artists.table;
-  views.albums.table <- dir.view.albums.table;
-  views.tracks.table <- dir.view.tracks.table;
+  Array.iter2 (fun (new_views : views) (dir_views : views) ->
+    new_views.artists.table <- dir_views.artists.table;
+    new_views.albums.table <- dir_views.albums.table;
+    new_views.tracks.table <- dir_views.tracks.table;
+  ) views dir.view;
   dir.view <- views;
   Storage.load_string_opt (dir_name dir) (fun s ->
     try
@@ -692,47 +748,60 @@ let rec load_dir lib (dir : dir) =
     with Text.Syntax_error _ | Text.Type_error as exn ->
       Storage.log_exn "parse" exn ("while loading view state for " ^ dir.path)
   );
-  if not dir.view.custom then
+  if Array.exists (fun views -> not views.custom) dir.view then
   (
     Option.iter (fun parent ->
       load_dir lib parent;
-      update_views dir.view parent.view;
+      Array.iteri (fun i views ->
+        if not views.custom then
+        (
+          (* Secondary views inherit from primary, primary ones from parent *)
+          let from = if i = 0 then parent else dir in
+          update_views views from.view.(0)
+        )
+      ) dir.view;
     ) (find_parent lib dir);
-    if (is_playlist dir || is_viewlist dir)
-    && not (Iarray.exists (fun (x, _) -> x = `Pos) dir.view.tracks.columns) then
-    (
-      dir.view.tracks.columns <-
-        Iarray.(append [|get playlist_columns 0|] dir.view.tracks.columns);
-      dir.view.tracks.sorting <- playlist_sorting @ dir.view.tracks.sorting;
-    )
-    else if is_album dir && not (Iarray.exists
-      (fun (x, _) -> x = `Track || x = `DiscTrack) dir.view.tracks.columns) then
-    (
-      dir.view.tracks.columns <-
-        Iarray.(append [|get album_columns 0|] dir.view.tracks.columns);
-      dir.view.tracks.sorting <- album_sorting @ dir.view.tracks.sorting;
-    );
-    dir.view.custom <- true;
+    Array.iteri (fun i views ->
+      if not views.custom then
+      (
+        if (is_playlist dir || is_viewlist dir)
+        && not (Iarray.exists (fun (x, _) -> x = `Pos) views.tracks.columns) then
+        (
+          views.tracks.columns <-
+            Iarray.(append [|get playlist_columns 0|] views.tracks.columns);
+          views.tracks.sorting <- playlist_sorting @ views.tracks.sorting;
+          views.custom <- true;
+        )
+        else if is_album dir && not (Iarray.exists
+          (fun (x, _) -> x = `Track || x = `DiscTrack) views.tracks.columns) then
+        (
+          views.tracks.columns <-
+            Iarray.(append [|get album_columns 0|] views.tracks.columns);
+          views.tracks.sorting <- album_sorting @ views.tracks.sorting;
+          views.custom <- true;
+        )
+      )
+    ) dir.view
   );
   if is_viewlist dir then
   (
     dir.search <- File.load `Bin dir.path;
-    set_search' lib dir.search;
+    Array.iter (fun sec -> set_search' sec dir.search) lib.sections;
   )
 
 let delete_dir _lib dir =
   Storage.delete (dir_name dir)
 
 
-let save_browser lib =
+let save_browsers lib =
   Storage.save_string browser_name (fun () ->
-    Text.print (Print.browse lib.root)
+    Text.print (Print.browsers lib.root)
   )
 
-let load_browser lib =
+let load_browsers lib =
   Storage.load_string_opt browser_name (fun s ->
     try
-      Parse.browse (Text.parse s) lib.root
+      Parse.browsers (Text.parse s) lib.root
     with Text.Syntax_error _ | Text.Type_error as exn ->
       Storage.log_exn "parse" exn "while loading browser state"
   )
@@ -833,7 +902,7 @@ let is_very_quick = function
   | `VeryQuick -> true
   | _ -> false
 
-let rescan_track' lib mode (track : track) =
+let rescan_track' lib _sec_opt mode (track : track) =
   let file = {track.file with time = track.file.time} in
   let old = {track with file; memo = None} in
   try
@@ -905,7 +974,7 @@ let rescan_track' lib mode (track : track) =
     Storage.log_exn "file" exn ("scanning track " ^ track.path);
     false
 
-let rescan_dir_tracks' lib mode (dir : dir) =
+let rescan_dir_tracks' lib sec_opt mode (dir : dir) =
   try
     let new_tracks = Dynarray.create () in
     let old_tracks =
@@ -925,7 +994,7 @@ let rescan_dir_tracks' lib mode (dir : dir) =
           | None -> Data.make_track path
         in
         Dynarray.add_last new_tracks track;
-        if rescan_track' lib mode track then incr updates
+        if rescan_track' lib sec_opt mode track then incr updates
       )
     ) (File.read_dir dir.path);
     dir.tracks <- dynarray_to_iarray new_tracks;
@@ -937,7 +1006,7 @@ let rescan_dir_tracks' lib mode (dir : dir) =
     Storage.log_exn "file" exn ("scanning tracks in directory " ^ dir.path);
     true
 
-let rescan_playlist' lib _mode (dir : dir) =
+let rescan_playlist' lib _sec_opt _mode (dir : dir) =
   try
     let items = Iarray.of_list (M3u.load M3u.Native dir.path) in
     dir.tracks <-
@@ -949,14 +1018,14 @@ let rescan_playlist' lib _mode (dir : dir) =
   | Sys_error _ -> true
   | exn -> Storage.log_exn "file" exn ("scanning playlist " ^ dir.path); true
 
-let rescan_viewlist' lib _mode (dir : dir) =
+let rescan_viewlist' lib sec_opt _mode (dir : dir) =
   try
     let s = File.load `Bin dir.path in
     (match Query.parse_query s with
     | Error msg ->
       dir.error <- msg ^ " in viewlist query " ^ dir.path;
       dir.tracks <- [||];
-      error lib dir.error
+      error lib sec_opt dir.error;
     | Ok query ->
       let filter (track : track) = false, false, (track.pos = -1) in
       let _, _, tracks = Query.exec query filter lib.root in
@@ -972,7 +1041,7 @@ let rescan_viewlist' lib _mode (dir : dir) =
   | exn -> Storage.log_exn "file" exn ("scanning viewlist " ^ dir.path); true
 
 
-let rec rescan_dir' lib mode (origin : dir) =
+let rec rescan_dir' lib sec_opt mode (origin : dir) =
   let rec scan_file (parent : dir) old_dirs file =
     let parent_path = parent.path in
     let path = File.(parent_path // file) in
@@ -1055,17 +1124,17 @@ let rec rescan_dir' lib mode (origin : dir) =
       done;
       if !changed then Atomic.set lib.scan.changed true;
       dir.children <- Iarray.of_array children';
-      rescan_dir_tracks lib mode dir;
+      rescan_dir_tracks lib sec_opt mode dir;
       Some [dir]
 
   and scan_playlist (dir : dir) =
     if is_playlist_path dir.name then dir.name <- File.remove_extension dir.name;
-    if not (is_very_quick mode) then rescan_playlist lib mode dir;
+    if not (is_very_quick mode) then rescan_playlist lib sec_opt mode dir;
     Some [dir]
 
   and scan_viewlist (dir : dir) =
     if is_viewlist_path dir.name then dir.name <- File.remove_extension dir.name;
-    if not (is_very_quick mode) then rescan_viewlist lib mode dir;
+    if not (is_very_quick mode) then rescan_viewlist lib sec_opt mode dir;
     Some [dir]
 
   and absent_dir (dir : dir) =
@@ -1086,35 +1155,38 @@ let rec rescan_dir' lib mode (origin : dir) =
     true
 
 
-and rescan_playlist lib mode (dir : dir) =
-  Safe_queue.add (true, dir.path, fun () -> rescan_playlist' lib mode dir)
+and rescan_playlist lib sec_opt mode (dir : dir) =
+  Safe_queue.add (true, dir.path, fun () -> rescan_playlist' lib sec_opt mode dir)
     lib.scan.file_queue
 
-and rescan_viewlist lib mode (dir : dir) =
-  Safe_queue.add (true, dir.path, fun () -> rescan_viewlist' lib mode dir)
+and rescan_viewlist lib sec_opt mode (dir : dir) =
+  Safe_queue.add (true, dir.path, fun () -> rescan_viewlist' lib sec_opt mode dir)
     lib.scan.file_queue
 
-and rescan_track lib mode (track : track) =
-  Safe_queue.add (true, track.path, fun () -> rescan_track' lib mode track)
+and rescan_track lib sec_opt mode (track : track) =
+  Safe_queue.add (true, track.path, fun () -> rescan_track' lib sec_opt mode track)
     lib.scan.file_queue
 
-and rescan_dir_tracks lib mode (dir : dir) =
-  Safe_queue.add (true, dir.path, fun () -> rescan_dir_tracks' lib mode dir)
+and rescan_dir_tracks lib sec_opt mode (dir : dir) =
+  Safe_queue.add (true, dir.path, fun () -> rescan_dir_tracks' lib sec_opt mode dir)
     lib.scan.dir_queue
 
-and rescan_dir lib mode (dir : dir) =
+and rescan_dir lib sec_opt mode (dir : dir) =
   if Data.is_playlist dir then
-    rescan_playlist lib `Thorough dir
+    rescan_playlist lib sec_opt `Thorough dir
   else if Data.is_viewlist dir then
-    rescan_viewlist lib `Thorough dir
+    rescan_viewlist lib sec_opt `Thorough dir
   else
-    Safe_queue.add (false, dir.path, fun () ->
-      rescan_dir' lib (mode :> [scan_mode | `VeryQuick]) dir) lib.scan.dir_queue
+    Safe_queue.add
+      ( false,
+        dir.path,
+        fun () -> rescan_dir' lib sec_opt (mode :> [scan_mode | `VeryQuick]) dir
+      ) lib.scan.dir_queue
 
 
-let rescan_dirs lib mode dirs = Array.iter (rescan_dir lib mode) dirs
+let rescan_dirs lib mode dirs = Array.iter (rescan_dir lib None mode) dirs
 let rescan_root lib mode = rescan_dirs lib mode (Iarray.to_array lib.root.children)
-let rescan_tracks lib mode tracks = Array.iter (rescan_track lib mode) tracks
+let rescan_tracks lib mode tracks = Array.iter (rescan_track lib None mode) tracks
 
 let rescan_done lib = Atomic.exchange lib.scan.completed []
 let rescan_busy lib =
@@ -1125,28 +1197,31 @@ let rescan_busy lib =
 
 (* Browser *)
 
-let length_browser lib = Table.length lib.browser
+let length_browser sec = Table.length sec.browser
+
+let defocus_section sec =
+  Table.defocus sec.browser;
+  Table.defocus sec.artists;
+  Table.defocus sec.albums;
+  Table.defocus sec.tracks;
+  Edit.defocus sec.search
 
 let defocus lib =
-  Table.defocus lib.browser;
-  Table.defocus lib.artists;
-  Table.defocus lib.albums;
-  Table.defocus lib.tracks;
-  Edit.defocus lib.search
+  Array.iter defocus_section lib.sections
 
-let focus_browser lib =
-  defocus lib;
-  Table.focus lib.browser
+let focus_browser sec =
+  defocus sec.library;
+  Table.focus sec.browser
 
-let focus_search lib =
-  defocus lib;
-  Edit.focus lib.search
+let focus_search sec =
+  defocus sec.library;
+  Edit.focus sec.search
 
 
-let selected_dir lib =
-  Table.first_selected lib.browser
+let selected_dir sec =
+  Table.first_selected sec.browser
 
-let forget_dir lib =
+let forget_dir sec =
   Option.iter (fun (dir : dir) ->
     let forget_view view =
       Option.iter (fun tab ->
@@ -1156,78 +1231,85 @@ let forget_dir lib =
         if Table.is_untouched tab then view.table <- None;
       ) view.table
     in
-    forget_view dir.view.artists;
-    forget_view dir.view.albums;
-    forget_view dir.view.tracks;
-  ) lib.current
+    let views = dir.view.(sec.index) in
+    forget_view views.artists;
+    forget_view views.albums;
+    forget_view views.tracks;
+  ) sec.current
 
-let deselect_dir lib =
-  Table.deselect_all lib.browser;
-  forget_dir lib;
-  lib.current <- None;
-  lib.artists <- no_artists;
-  lib.albums <- no_albums;
-  lib.tracks <- no_tracks
+let deselect_dir sec =
+  Table.deselect_all sec.browser;
+  forget_dir sec;
+  sec.current <- None;
+  sec.artists <- no_artists;
+  sec.albums <- no_albums;
+  sec.tracks <- no_tracks
 
-let select_dir lib i =
-  let dir = lib.browser.entries.(i) in
-  if lib.current <> Some dir then
+let select_dir sec i =
+  let dir = sec.browser.entries.(i) in
+  if sec.current <> Some dir then
   (
     let remember_view view n =
       if view.table = None then view.table <- Some (Table.make n);
       Option.get view.table
     in
-    Table.deselect_all lib.browser;
-    Table.select lib.browser i i;
-    forget_dir lib;
-    lib.current <- Some dir;
-    lib.artists <- remember_view dir.view.artists 0;
-    lib.albums <- remember_view dir.view.albums 0;
-    lib.tracks <- remember_view dir.view.tracks 100;
-    load_dir lib dir;
+    Table.deselect_all sec.browser;
+    Table.select sec.browser i i;
+    forget_dir sec;
+    sec.current <- Some dir;
+    sec.artists <- remember_view dir.view.(sec.index).artists 0;
+    sec.albums <- remember_view dir.view.(sec.index).albums 0;
+    sec.tracks <- remember_view dir.view.(sec.index).tracks 100;
+    load_dir sec.library dir;
     if Data.is_playlist dir then
-      rescan_playlist lib `Thorough dir
+      rescan_playlist sec.library (Some sec) `Thorough dir
     else if Data.is_viewlist dir then
-      rescan_viewlist lib `Thorough dir
+      rescan_viewlist sec.library (Some sec) `Thorough dir
   )
 
 
-let refresh_browser lib =
-  let current = lib.current in
-  lib.current <- None;
+let refresh_browser sec =
+  let current = sec.current in
+  sec.current <- None;
   let rec entries (dir : dir) acc =
     Option.iter (fun (cur : dir) ->
-      if cur.path = dir.path then lib.current <- Some dir) current;
-    dir ::
-    (if dir.view.folded then acc else Iarray.fold_right entries dir.children acc)
+      if cur.path = dir.path then sec.current <- Some dir) current;
+    dir :: (
+      if dir.view.(sec.index).folded
+      then acc
+      else Iarray.fold_right entries dir.children acc
+    )
   in
-  let selection = Table.save_selection lib.browser in
-  Table.set lib.browser (Array.of_list (entries lib.root []));
-  Table.restore_selection lib.browser (fun dir -> dir.path) (module Set)
+  let selection = Table.save_selection sec.browser in
+  Table.set sec.browser (Array.of_list (entries sec.library.root []));
+  Table.restore_selection sec.browser (fun dir -> dir.path) (module Set)
     selection
 
+let refresh_all_browsers lib =
+  Array.iter refresh_browser lib.sections
 
-let insert_dir lib path =
-  match find_dir lib File.(dir path // "") with
+
+let insert_dir sec path =
+  match find_dir sec.library File.(dir path // "") with
   | None ->
-    error lib "Cannot find directory in library";
+    error sec.library (Some sec) "Cannot find directory in library";
     None
   | Some parent ->
-    ignore (rescan_dir' lib `VeryQuick parent);
-    refresh_browser lib;
+    ignore (rescan_dir' sec.library (Some sec) `VeryQuick parent);
+    refresh_all_browsers sec.library;
     Iarray.find_opt (fun (dir : dir) -> dir.path = path) parent.children
 
-let remove_dir lib path =
-  match find_dir lib File.(dir path // "") with
+let remove_dir sec path =
+  match find_dir sec.library File.(dir path // "") with
   | None ->
-    error lib "Cannot find directory in library anymore";
+    error sec.library (Some sec) "Cannot find directory in library anymore";
     false
   | Some parent ->
-    ignore (rescan_dir' lib `VeryQuick parent);
-    refresh_browser lib;
+    ignore (rescan_dir' sec.library (Some sec) `VeryQuick parent);
+    refresh_all_browsers sec.library;
     not (Iarray.exists (fun (dir : dir) -> dir.path = path) parent.children)
 
-let move_dir lib dir pos pos' =
+let move_dir sec dir pos pos' =
   if pos <> pos' then
   (
     let children = dir.children in
@@ -1245,46 +1327,53 @@ let move_dir lib dir pos pos' =
         else
           children.$(i - 1)
       );
-    Atomic.set lib.scan.changed true;
-    refresh_browser lib
+    Atomic.set sec.library.scan.changed true;
+    refresh_all_browsers sec.library;
   )
 
-let reverse_dir lib dir =
+let reverse_dir sec dir =
   let n = Iarray.length dir.children in
   dir.children <- Iarray.init n (fun i -> dir.children.$(n - i - 1));
-  save_dir lib dir;
-  refresh_browser lib
+  save_dir sec.library dir;
+  refresh_all_browsers sec.library
 
 
 
 (* Views *)
 
-let focus_artists lib =
-  defocus lib;
-  Table.focus lib.artists
+let focus_artists sec =
+  defocus sec.library;
+  Table.focus sec.artists
 
-let focus_albums lib =
-  defocus lib;
-  Table.focus lib.albums
+let focus_albums sec =
+  defocus sec.library;
+  Table.focus sec.albums
 
-let focus_tracks lib =
-  defocus lib;
-  Table.focus lib.tracks
+let focus_tracks sec =
+  defocus sec.library;
+  Table.focus sec.tracks
 
 
-let has_selection lib = Table.has_selection lib.tracks
-let num_selected lib = Table.num_selected lib.tracks
-let first_selected lib = Table.first_selected lib.tracks
-let last_selected lib = Table.last_selected lib.tracks
-let is_selected lib i = Table.is_selected lib.tracks i
-let selected lib = Table.selected lib.tracks
+let has_selection sec = Table.has_selection sec.tracks
+let num_selected sec = Table.num_selected sec.tracks
+let first_selected sec = Table.first_selected sec.tracks
+let last_selected sec = Table.last_selected sec.tracks
+let is_selected sec i = Table.is_selected sec.tracks i
+let selected sec = Table.selected sec.tracks
 
-let select_all lib = Table.select_all lib.tracks
-let deselect_all lib = Table.deselect_all lib.tracks
-let select_invert lib = Table.select_invert lib.tracks
-let select lib i j = Table.select lib.tracks i j
-let deselect lib i j = Table.deselect lib.tracks i j
+let select_all sec = Table.select_all sec.tracks
+let deselect_all sec = Table.deselect_all sec.tracks
+let select_invert sec = Table.select_invert sec.tracks
+let select sec i j = Table.select sec.tracks i j
+let deselect sec i j = Table.deselect sec.tracks i j
 
+let dirty_all lib =
+  Array.iter (fun sec ->
+    Table.dirty sec.browser;
+    Table.dirty sec.artists;
+    Table.dirty sec.albums;
+    Table.dirty sec.tracks;
+  ) lib.sections
 
 let refresh_delay = 5.0
 
@@ -1310,8 +1399,8 @@ let filter_album selected =
     albums = Query.AlbumSet.empty ||
     Query.AlbumSet.mem (Query.track_album_key track) albums
 
-let selections lib =
-  Table.(selected lib.artists, selected lib.albums, selected lib.tracks)
+let selections sec =
+  Table.(selected sec.artists, selected sec.albums, selected sec.tracks)
 
 let filter with_artists with_albums with_tracks with_seps selections =
   let sel_artists, sel_albums, _ = selections in
@@ -1336,15 +1425,15 @@ let sort attr_string sorting entries =
     Array.iteri (fun i (_, entry) -> entries.(i) <- entry) entries';
   )
 
-let refresh_view lib (tab : _ Table.t) selection attr_string sorting key set f =
-  match lib.current with
+let refresh_view sec (tab : _ Table.t) selection attr_string sorting key set f =
+  match sec.current with
   | None -> Table.remove_all tab
   | Some dir ->
     let query =
       if dir.error <> "" then
-        (error lib dir.error; Query.empty_query)
+        (error sec.library (Some sec) dir.error; Query.empty_query)
       else
-        Option.value lib.query ~default: Query.full_query
+        Option.value sec.query ~default: Query.full_query
     in
     let entries = f dir query (is_playlist dir) in
     sort attr_string (sorting dir.view) entries;
@@ -1353,125 +1442,136 @@ let refresh_view lib (tab : _ Table.t) selection attr_string sorting key set f =
       Table.restore_selection tab key set selection;
     )
 
-let refresh_tracks_view lib (_, _, sel) f =
-  refresh_view lib lib.tracks sel Query.track_attr_ex_string tracks_sorting
-    Query.track_key (module Query.TrackSet) f
-let refresh_albums_view lib (_, sel, _) f =
-  refresh_view lib lib.albums sel Query.album_attr_ex_string albums_sorting
-    Query.album_key (module Query.AlbumSet) f
-let refresh_artists_view lib (sel, _, _) f =
-  refresh_view lib lib.artists sel Query.artist_attr_ex_string artists_sorting
-    Query.artist_key (module Query.ArtistSet) f
+let refresh_tracks_view sec (_, _, sel) f =
+  refresh_view sec sec.tracks sel
+    Query.track_attr_ex_string (tracks_sorting sec) Query.track_key
+    (module Query.TrackSet) f
+let refresh_albums_view sec (_, sel, _) f =
+  refresh_view sec sec.albums sel
+    Query.album_attr_ex_string (albums_sorting sec) Query.album_key
+    (module Query.AlbumSet) f
+let refresh_artists_view sec (sel, _, _) f =
+  refresh_view sec sec.artists sel
+    Query.artist_attr_ex_string (artists_sorting sec) Query.artist_key
+    (module Query.ArtistSet) f
 
-let refresh_tracks_sync' lib selections =
-  refresh_tracks_view lib selections
+let refresh_tracks_sync' sec selections =
+  refresh_tracks_view sec selections
     (fun dir query with_seps ->
       let fil = filter false false true with_seps selections in
       let _, _, tracks = Query.exec query fil dir in
       tracks
     )
 
-let refresh_albums_tracks_sync' lib selections =
-  refresh_tracks_view lib selections
+let refresh_albums_tracks_sync' sec selections =
+  refresh_tracks_view sec selections
     (fun dir query with_seps ->
       let fil = filter false true true with_seps selections in
       let _, albums, tracks = Query.exec query fil dir in
-      refresh_albums_view lib selections (fun _dir _query _with_seps -> albums);
+      refresh_albums_view sec selections (fun _dir _query _with_seps -> albums);
       tracks
     )
 
-let refresh_artists_albums_sync' lib selections =
-  refresh_albums_view lib selections
+let refresh_artists_albums_sync' sec selections =
+  refresh_albums_view sec selections
     (fun dir query with_seps ->
       let fil = filter true true false with_seps selections in
       let artists, albums, _ = Query.exec query fil dir in
-      refresh_artists_view lib selections (fun _dir _query _with_seps -> artists);
+      refresh_artists_view sec selections (fun _dir _query _with_seps -> artists);
       albums
     )
 
-let refresh_artists_albums_tracks_sync' lib selections =
-  lib.refresh_time <- infinity;
-  refresh_tracks_view lib selections
+let refresh_artists_albums_tracks_sync' sec selections =
+  sec.refresh_time <- infinity;
+  refresh_tracks_view sec selections
     (fun dir query with_seps ->
       let fil = filter true true true with_seps selections in
       let artists, albums, tracks = Query.exec query fil dir in
-      refresh_artists_view lib selections (fun _dir _query _with_seps -> artists);
-      refresh_albums_view lib selections (fun _dir _query _with_seps -> albums);
+      refresh_artists_view sec selections (fun _dir _query _with_seps -> artists);
+      refresh_albums_view sec selections (fun _dir _query _with_seps -> albums);
       tracks
     )
 
-let refresh_tracks_sync lib =
-  refresh_tracks_sync' lib (selections lib)
-let refresh_albums_tracks_sync lib =
-  refresh_albums_tracks_sync' lib (selections lib)
-let refresh_artists_albums_sync lib =
-  refresh_artists_albums_sync' lib (selections lib)
-let refresh_artists_albums_tracks_sync lib =
-  refresh_artists_albums_tracks_sync' lib (selections lib)
+let refresh_tracks_sync sec =
+  refresh_tracks_sync' sec (selections sec)
+let refresh_albums_tracks_sync sec =
+  refresh_albums_tracks_sync' sec (selections sec)
+let refresh_artists_albums_sync sec =
+  refresh_artists_albums_sync' sec (selections sec)
+let refresh_artists_albums_tracks_sync sec =
+  refresh_artists_albums_tracks_sync' sec (selections sec)
 
-let refresh_tracks ?(busy = true) ?(after = ignore) lib =
-  let selections = lazy (selections lib) in
-  let vscroll_tracks = lib.tracks.vscroll in
+let refresh_tracks ?(busy = true) ?(after = ignore) sec =
+  let selections = lazy (selections sec) in
+  let vscroll_tracks = sec.tracks.vscroll in
   if busy then
   (
-    Atomic.set lib.scan.tracks_busy true;
+    Atomic.set sec.library.scan.tracks_busy.(sec.index) true;
     ignore (Lazy.force selections);
-    Table.set lib.tracks [||];
+    Table.set sec.tracks [||];
   );
-  Atomic.set lib.scan.tracks_refresh
-    (Some (busy, fun () ->
-      refresh_tracks_sync' lib (Lazy.force selections);
-      Table.set_vscroll lib.tracks vscroll_tracks 1 4;
+  Atomic.set sec.library.scan.tracks_refresh
+    (Some (sec, busy, fun () ->
+      refresh_tracks_sync' sec (Lazy.force selections);
+      Table.set_vscroll sec.tracks vscroll_tracks 1 4;
       after ();
     ))
 
-let refresh_albums_tracks ?(busy = true) ?(after = ignore) lib =
-  let selections = lazy (selections lib) in
-  let vscroll_tracks = lib.tracks.vscroll in
-  let vscroll_albums = lib.albums.vscroll in
+let refresh_albums_tracks ?(busy = true) ?(after = ignore) sec =
+  let selections = lazy (selections sec) in
+  let vscroll_tracks = sec.tracks.vscroll in
+  let vscroll_albums = sec.albums.vscroll in
   if busy then
   (
-    Atomic.set lib.scan.albums_busy true;
+    Atomic.set sec.library.scan.albums_busy.(sec.index) true;
     ignore (Lazy.force selections);
-    Table.set lib.tracks [||];
-    Table.set lib.albums [||];
+    Table.set sec.tracks [||];
+    Table.set sec.albums [||];
   );
-  Atomic.set lib.scan.albums_refresh
-    (Some (busy, fun () ->
-      refresh_albums_tracks_sync' lib (Lazy.force selections);
-      Table.set_vscroll lib.tracks vscroll_tracks 1 4;
-      Table.set_vscroll lib.albums vscroll_albums 1 4;
+  Atomic.set sec.library.scan.albums_refresh
+    (Some (sec, busy, fun () ->
+      refresh_albums_tracks_sync' sec (Lazy.force selections);
+      Table.set_vscroll sec.tracks vscroll_tracks 1 4;
+      Table.set_vscroll sec.albums vscroll_albums 1 4;
       after ();
     ))
 
-let refresh_artists_albums_tracks ?(busy = true) ?(after = ignore) lib =
-  let selections = lazy (selections lib) in
-  let vscroll_tracks = lib.tracks.vscroll in
-  let vscroll_albums = lib.albums.vscroll in
-  let vscroll_artists = lib.artists.vscroll in
-  if busy && lib.artists.entries = [||] then
+let refresh_artists_albums_tracks ?(busy = true) ?(after = ignore) sec =
+  let selections = lazy (selections sec) in
+  let vscroll_tracks = sec.tracks.vscroll in
+  let vscroll_albums = sec.albums.vscroll in
+  let vscroll_artists = sec.artists.vscroll in
+  if busy && sec.artists.entries = [||] then
   (
-    Atomic.set lib.scan.artists_busy true;
+    Atomic.set sec.library.scan.artists_busy.(sec.index) true;
     ignore (Lazy.force selections);
-    Table.set lib.tracks [||];
-    Table.set lib.albums [||];
-    Table.set lib.artists [||];
+    Table.set sec.tracks [||];
+    Table.set sec.albums [||];
+    Table.set sec.artists [||];
   );
-  Atomic.set lib.scan.artists_refresh
-    (Some (busy, fun () ->
-      refresh_artists_albums_tracks_sync' lib (Lazy.force selections);
-      Table.set_vscroll lib.tracks vscroll_tracks 1 4;
-      Table.set_vscroll lib.albums vscroll_albums 1 4;
-      Table.set_vscroll lib.artists vscroll_artists 1 4;
+  Atomic.set sec.library.scan.artists_refresh
+    (Some (sec, busy, fun () ->
+      refresh_artists_albums_tracks_sync' sec (Lazy.force selections);
+      Table.set_vscroll sec.tracks vscroll_tracks 1 4;
+      Table.set_vscroll sec.albums vscroll_albums 1 4;
+      Table.set_vscroll sec.artists vscroll_artists 1 4;
       after ();
     ))
 
-let refresh_artists_is_busy lib =
-  Atomic.get lib.scan.artists_busy
-let refresh_albums_is_busy lib =
-  Atomic.get lib.scan.albums_busy || refresh_artists_is_busy lib
-let refresh_tracks_is_busy lib =
-  Atomic.get lib.scan.tracks_busy || refresh_albums_is_busy lib
+let refresh_artists_is_busy sec =
+  Atomic.get sec.library.scan.artists_busy.(sec.index)
+
+let refresh_albums_is_busy sec =
+  Atomic.get sec.library.scan.albums_busy.(sec.index) ||
+  refresh_artists_is_busy sec
+
+let refresh_tracks_is_busy sec =
+  Atomic.get sec.library.scan.tracks_busy.(sec.index) ||
+  refresh_albums_is_busy sec
+
+let refresh_all lib =
+  refresh_all_browsers lib;
+  Array.iter refresh_artists_albums_tracks lib.sections
 
 
 (*
@@ -1492,7 +1592,7 @@ let refresh_after_rescan lib =
   let updated = rescan_done lib in
   if List.mem None updated then
   (
-    refresh_browser lib;
+    refresh_all_browsers lib;
     refresh_artists_albums_tracks lib ~busy: false;
   )
   else if rescan_affects_views lib updated then
@@ -1502,22 +1602,28 @@ let refresh_after_rescan lib =
 let refresh_after_rescan lib =
   let updates = rescan_done lib in
   let now = Unix.gettimeofday () in
-  if
-    updates <> [] ||
-    (current_is_playlist lib || current_is_viewlist lib)
-      && Table.length lib.tracks = 0
-  then
-    (* Delay refresh to reduce churn when many scans are queued *)
-    lib.refresh_time <- min lib.refresh_time (now +. refresh_delay);
-
-  if now > lib.refresh_time then
+  if updates <> [] then
   (
-    (* Delay has passed *)
-    refresh_browser lib;
-    refresh_artists_albums_tracks lib ~busy: false;
-  )
+    Array.iter (fun sec ->
+      if (current_is_playlist sec || current_is_viewlist sec)
+      && Table.length sec.tracks = 0 then
+      (
+        (* Delay refresh to reduce churn when many scans are queued *)
+        sec.refresh_time <- min sec.refresh_time (now +. refresh_delay);
+      )
+    ) lib.sections
+  );
+  Array.iter (fun sec ->
+    if now > sec.refresh_time then
+    (
+      (* Delay has passed *)
+      refresh_browser sec;
+      refresh_artists_albums_tracks sec ~busy: false;
+    )
+  ) lib.sections
 
-let reorder lib tab sorting attr_string key set =
+
+let reorder sec tab sorting attr_string key set =
   Option.iter (fun (dir : dir) ->
     let s = sorting dir.view in
     if s <> [] then
@@ -1526,47 +1632,51 @@ let reorder lib tab sorting attr_string key set =
       sort attr_string s tab.entries;
       Table.restore_selection tab key set selection;
     )
-  ) lib.current
+  ) sec.current
 
-let reorder_artists lib =
-  reorder lib lib.artists artists_sorting Query.artist_attr_ex_string
-    Query.artist_key (module Query.ArtistSet)
+let reorder_artists sec =
+  reorder sec sec.artists (artists_sorting sec)
+    Query.artist_attr_ex_string Query.artist_key (module Query.ArtistSet)
 
-let reorder_albums lib =
-  reorder lib lib.albums albums_sorting Query.album_attr_ex_string
-    Query.album_key (module Query.AlbumSet)
+let reorder_albums sec =
+  reorder sec sec.albums (albums_sorting sec)
+    Query.album_attr_ex_string Query.album_key (module Query.AlbumSet)
 
-let reorder_tracks lib =
-  reorder lib lib.tracks tracks_sorting Query.track_attr_ex_string
-    Query.track_key (module Query.TrackSet)
+let reorder_tracks sec =
+  reorder sec sec.tracks (tracks_sorting sec)
+    Query.track_attr_ex_string Query.track_key (module Query.TrackSet)
 
 
-let set_views_dir_default lib v = update_views lib.views_dir_default v
-let _set_views_album_default lib v = update_views lib.views_album_default v
-let set_views_playlist_default lib v = update_views lib.views_playlist_default v
+let set_views_dir_default lib = update_views lib.views_dir_default
+let _set_views_album_default lib = update_views lib.views_album_default
+let set_views_playlist_default lib = update_views lib.views_playlist_default
 
-let copy_views lib =
+let copy_views sec =
   Option.iter (fun (current : dir) ->
+    let lib = sec.library in
     let views =
-      match lib.views_clip with Some x -> x | None -> make_views_for lib "" in
-    update_views views current.view;
+      match lib.views_clip with Some x -> x | None -> make_views_for' lib "" in
+    update_views views current.view.(sec.index);
     lib.views_clip <- Some views;
-  ) lib.current
+  ) sec.current
 
-let paste_views lib =
+let paste_views sec =
   Option.iter (fun (current : dir) ->
-    Option.iter (fun clip -> update_views current.view clip) lib.views_clip
-  ) lib.current
+    Option.iter (fun clip ->
+      update_views current.view.(sec.index) clip
+    ) sec.library.views_clip
+  ) sec.current
 
-let default_views lib =
+let default_views sec =
   Option.iter (fun (current : dir) ->
-    let view = make_views_for lib current.path in
-    view.folded <- current.view.folded;
-    current.view <- view;
+    let lib = sec.library in
+    let view = make_views_for' lib current.path in
+    view.folded <- current.view.(sec.index).folded;
+    current.view.(sec.index) <- view;
     save_dir lib current;
-  ) lib.current
+  ) sec.current
 
-let template_views lib =
+let template_views sec =
   Option.iter (fun (current : dir) ->
     (if is_playlist_path current.path || is_viewlist_path current.path then
       set_views_playlist_default
@@ -1576,42 +1686,42 @@ let template_views lib =
 *)
     else
       set_views_dir_default
-    ) lib current.view;
-    save_dir lib current;
-  ) lib.current
+    ) sec.library current.view.(sec.index);
+    save_dir sec.library current;
+  ) sec.current
 
-let inherit_views lib custom deep =
+let inherit_views sec custom deep =
   Option.iter (fun (current : dir) ->
     Iarray.iter (
       (if deep then Data.iter_dir else (@@)) (fun dir ->
-        dir.view.custom <- custom;
-        save_dir lib dir;
+        dir.view.(sec.index).custom <- custom;
+        save_dir sec.library dir;
       )
     ) current.children
-  ) lib.current
+  ) sec.current
 
-let propagate_views lib custom deep =
+let propagate_views sec custom deep =
   Option.iter (fun (current : dir) ->
     Iarray.iter (
       (if deep then Data.iter_dir else Fun.id) (fun dir ->
-        update_views dir.view current.view;
-        dir.view.custom <- custom;
-        save_dir lib dir;
+        update_views dir.view.(sec.index) current.view.(sec.index);
+        dir.view.(sec.index).custom <- custom;
+        save_dir sec.library dir;
       )
     ) current.children
-  ) lib.current
+  ) sec.current
 
 
 (* Folding directories *)
 
-let rec fold_dir lib dir fold =
-  if fold <> dir.view.folded then
+let rec fold_dir sec dir fold =
+  if fold <> dir.view.(sec.index).folded then
   (
-    dir.view.folded <- fold;
-    save_dir lib dir;
-    save_browser lib;
-    refresh_browser lib;
-    if lib.current <> None then
+    dir.view.(sec.index).folded <- fold;
+    save_dir sec.library dir;
+    save_browsers sec.library;
+    refresh_browser sec;
+    if sec.current <> None then
     (
       if fold then
       (
@@ -1619,21 +1729,21 @@ let rec fold_dir lib dir fold =
         Option.iter (fun (current : dir) ->
           if String.starts_with ~prefix: dir.path current.path then
           (
-            Option.iter (select_dir lib)
-              (Array.find_index ((==) dir) lib.browser.entries);
-            refresh_artists_albums_tracks lib
+            Option.iter (select_dir sec)
+              (Array.find_index ((==) dir) sec.browser.entries);
+            refresh_artists_albums_tracks sec
           )
-        ) lib.current;
+        ) sec.current;
       )
       else
       (
         Option.iter (fun parent ->
           if parent <> "" then
-            fold_dir lib (Option.get (find_dir lib parent)) false
+            fold_dir sec (Option.get (find_dir sec.library parent)) false
         ) dir.parent;
         (* If current dir was previously folded away, then reselect it. *)
-        Option.iter (fun i -> Table.select lib.browser i i)
-          (Array.find_index (fun dir -> lib.current = Some dir) lib.browser.entries)
+        Option.iter (fun j -> Table.select sec.browser j j)
+          (Array.find_index (fun dir -> sec.current = Some dir) sec.browser.entries)
       )
     );
   )
@@ -1661,9 +1771,9 @@ let make_root lib path =
     | None -> Data.make_dir dirpath (Some "") 0 (make_views_for lib dirpath)
   )
 
-let insert_roots lib paths pos =
+let insert_roots lib sec_opt paths pos =
+  Option.iter (fun sec -> error lib (Some sec) "") sec_opt;
   let paths = Array.of_list paths in
-  lib.error <- "";
   try
     let roots = lib.root.children in
     let roots' = Array.map (make_root lib) paths in
@@ -1679,64 +1789,62 @@ let insert_roots lib paths pos =
           roots.$(i - len')
       );
     Atomic.set lib.scan.changed true;
-    Array.iter (fun (dir : dir) -> rescan_dir lib `Thorough dir) roots';
-    refresh_browser lib;
-    refresh_artists_albums_tracks lib;
+    Array.iter (fun (dir : dir) -> rescan_dir lib sec_opt `Thorough dir) roots';
+    refresh_all lib;
     true
   with Failure msg ->
-    error lib msg;
+    error lib sec_opt msg;
     false
 
-let remove_root lib path =
+let remove_root lib sec_opt path =
   let dirpath = File.(path // "") in
   let roots = lib.root.children in
   match Iarray.find_index (fun (root : dir) -> root.path = dirpath) roots with
   | None ->
-    error lib "Directory is not a root directory";
+    error lib sec_opt "Directory is not a root directory";
     false
   | Some pos ->
     Data.iter_dir (delete_dir lib) roots.$(pos);
-    lib.current <- None;
+    Array.iter (fun sec -> sec.current <- None) lib.sections;
     lib.root.children <-
       Iarray.init (Iarray.length roots - 1) (fun i ->
         roots.$(if i < pos then i else i + 1)
       );
     Atomic.set lib.scan.changed true;
-    refresh_browser lib;
-    refresh_artists_albums_tracks lib;
+    refresh_all lib;
     true
 
-let remove_roots lib paths =
-  List.for_all (remove_root lib) paths
+let remove_roots lib sec paths =
+  List.for_all (remove_root lib sec) paths
 
 
 (* Search, part 2 *)
 
-let refresh_search lib =
-  set_search' lib lib.search.text;
-  refresh_artists_albums_tracks lib
+let refresh_search sec =
+  set_search' sec sec.search.text;
+  refresh_artists_albums_tracks sec
 
-let set_search lib search =
-  if lib.search.text <> search then
+let set_search sec search =
+  if sec.search.text <> search then
   (
-    set_search' lib search;
-    refresh_search lib;
+    set_search' sec search;
+    refresh_search sec;
   )
 
-let clear_search lib =
-  if lib.search.text <> "" then
+let clear_search sec =
+  if sec.search.text <> "" then
   (
-    Edit.clear lib.search;
-    lib.query <- Some Query.full_query;
-    refresh_artists_albums_tracks lib;
+    Edit.clear sec.search;
+    sec.query <- Some Query.full_query;
+    refresh_artists_albums_tracks sec;
   )
 
 
 (* Playlist Editing *)
 
-let length lib = Table.length lib.tracks
-let tracks lib = lib.tracks.entries
-let table lib = lib.tracks
+let length sec = Table.length sec.tracks
+let tracks sec = sec.tracks.entries
+let table sec = sec.tracks
 
 
 let array_swap a i j =
@@ -1751,10 +1859,10 @@ let array_rev a =
   done
 
 
-let save_playlist lib =
-  assert (current_is_playlist lib);
-  let dir = Option.get lib.current in
-  let tracks = Array.map Fun.id lib.tracks.entries in
+let save_playlist sec =
+  assert (current_is_playlist sec);
+  let dir = Option.get sec.current in
+  let tracks = Array.map Fun.id sec.tracks.entries in
   Array.sort (fun (t1 : track) (t2 : track) -> compare t1.pos t2.pos) tracks;
   dir.tracks <- Iarray.of_array tracks;
   try
@@ -1766,80 +1874,80 @@ let save_playlist lib =
   with exn ->
     Storage.log_exn "file" exn ("writing playlist " ^ dir.path)
 
-let make_viewlist lib (dir : dir) =
+let make_viewlist sec (dir : dir) =
   let prefix =
     if Data.is_all dir || Data.is_viewlist dir then ""
     else "\"" ^ dir.path ^ "\" @ #filepath "
   in
-  prefix ^ lib.search.text
+  prefix ^ sec.search.text
 
 
 (* Before editing, normalise playlist to pos-order to enable correct undo *)
 let compare_pos (tr1 : track) (tr2 : track) = compare tr1.pos tr2.pos
 
-let normalize_playlist lib =
-  if Table.(has_selection lib.artists || has_selection lib.albums) then
+let normalize_playlist sec =
+  if Table.(has_selection sec.artists || has_selection sec.albums) then
   (
-    Table.deselect_all lib.artists;
-    Table.deselect_all lib.albums;
-    refresh_artists_albums_tracks_sync lib;  (* could be slow... *)
+    Table.deselect_all sec.artists;
+    Table.deselect_all sec.albums;
+    refresh_artists_albums_tracks_sync sec;  (* could be slow... *)
   );
-  let dir = Option.get lib.current in
-  match dir.view.tracks.sorting with
+  let dir = Option.get sec.current in
+  match dir.view.(sec.index).tracks.sorting with
   | (`Pos, `Asc)::_ -> `Asc
   | (`Pos, `Desc)::_ ->
-    let selection = Table.save_selection lib.tracks in
-    array_rev lib.tracks.entries;
-    Table.restore_selection lib.tracks Query.track_key (module Query.TrackSet)
+    let selection = Table.save_selection sec.tracks in
+    array_rev sec.tracks.entries;
+    Table.restore_selection sec.tracks Query.track_key (module Query.TrackSet)
       selection;
     `Desc
   | _ ->
-    let selection = Table.save_selection lib.tracks in
-    Array.sort compare_pos lib.tracks.entries;
-    Table.restore_selection lib.tracks Query.track_key (module Query.TrackSet)
+    let selection = Table.save_selection sec.tracks in
+    Array.sort compare_pos sec.tracks.entries;
+    Table.restore_selection sec.tracks Query.track_key (module Query.TrackSet)
       selection;
     `Other
 
-let restore_playlist lib = function
+let restore_playlist sec = function
   | `Asc -> ()
   | `Desc ->
-    let selection = Table.save_selection lib.tracks in
-    array_rev lib.tracks.entries;
-    Table.restore_selection lib.tracks Query.track_key (module Query.TrackSet)
+    let selection = Table.save_selection sec.tracks in
+    array_rev sec.tracks.entries;
+    Table.restore_selection sec.tracks Query.track_key (module Query.TrackSet)
       selection
   | `Other ->
-    let selection = Table.save_selection lib.tracks in
-    reorder_tracks lib;
-    Table.restore_selection lib.tracks Query.track_key (module Query.TrackSet)
+    let selection = Table.save_selection sec.tracks in
+    reorder_tracks sec;
+    Table.restore_selection sec.tracks Query.track_key (module Query.TrackSet)
       selection
 
 
-let renumber lib i j =
+let renumber sec i j =
   for k = i to j - 1 do
-    lib.tracks.entries.(k).pos <- k
+    sec.tracks.entries.(k).pos <- k
   done
 
-let renumber_all lib =
-  renumber lib 0 (length lib)
+let renumber_all sec =
+  renumber sec 0 (length sec)
 
 
-let insert lib pos tracks =  (* takes ownership of tracks *)
-  assert (current_is_playlist lib);
+let insert sec pos tracks =  (* takes ownership of tracks *)
+  assert (current_is_playlist sec);
   if tracks <> [||] then
   (
-    deselect_all lib;
+    deselect_all sec;
     let pos' =
-      if pos >= Table.length lib.tracks then max_int - 1 else
-      lib.tracks.entries.(pos).pos
+      if pos >= Table.length sec.tracks then max_int - 1 else
+      sec.tracks.entries.(pos).pos
     in
-    let order = normalize_playlist lib in  (* can change entries length! *)
-    let len = Table.length lib.tracks in
+    let order = normalize_playlist sec in  (* can change entries length! *)
+    let len = Table.length sec.tracks in
     let len' = Array.length tracks in
     let pos'' = min (if order = `Desc then pos' + 1 else pos') len in
     Array.iteri
       (fun i (track : track) ->
         let pos = pos'' + (if order = `Desc then len' - i - 1 else i) in
-        match find_track lib track.path with
+        match find_track sec.library track.path with
         | Some track' -> tracks.(i) <- {track' with pos}  (* prevent aliasing! *)
         | None ->
           track.pos <- pos;
@@ -1848,144 +1956,144 @@ let insert lib pos tracks =  (* takes ownership of tracks *)
             if track.status <> `Det || Data.is_separator track
             then track.status else `Predet
       ) tracks;
-    Table.insert lib.tracks pos'' tracks;
-    renumber lib (pos'' + len') (len + len');
+    Table.insert sec.tracks pos'' tracks;
+    renumber sec (pos'' + len') (len + len');
     Option.iter (fun (dir : dir) ->
-      dir.tracks <- Iarray.of_array lib.tracks.entries;
-    ) lib.current;
-    select lib pos'' (pos'' + len' - 1);
-    restore_playlist lib order;
-    save_playlist lib;
-    refresh_artists_albums_tracks_sync lib;  (* could be slow... *)
+      dir.tracks <- Iarray.of_array sec.tracks.entries;
+    ) sec.current;
+    select sec pos'' (pos'' + len' - 1);
+    restore_playlist sec order;
+    save_playlist sec;
+    refresh_artists_albums_tracks_sync sec;  (* could be slow... *)
   )
 
-let append lib tracks =
-  insert lib (Table.length lib.tracks) tracks
+let append sec tracks =
+  insert sec (Table.length sec.tracks) tracks
 
-let remove_all lib =
-  assert (current_is_playlist lib);
-  if lib.tracks.entries <> [||] then
+let remove_all sec =
+  assert (current_is_playlist sec);
+  if sec.tracks.entries <> [||] then
   (
-    let order = normalize_playlist lib in
-    Table.remove_all lib.tracks;
-    Option.iter (fun (dir : dir) -> dir.tracks <- [||]) lib.current;
-    restore_playlist lib order;
-    save_playlist lib;
+    let order = normalize_playlist sec in
+    Table.remove_all sec.tracks;
+    Option.iter (fun (dir : dir) -> dir.tracks <- [||]) sec.current;
+    restore_playlist sec order;
+    save_playlist sec;
   )
 
-let remove_if p lib n =
-  assert (current_is_playlist lib);
+let remove_if p sec n =
+  assert (current_is_playlist sec);
   if n > 0 then
   (
-    let order = normalize_playlist lib in
-    let _js = Table.remove_if p lib.tracks n in
-    renumber_all lib;
+    let order = normalize_playlist sec in
+    let _js = Table.remove_if p sec.tracks n in
+    renumber_all sec;
     Option.iter (fun (dir : dir) ->
-      dir.tracks <- Iarray.of_array lib.tracks.entries;
-    ) lib.current;
-    restore_playlist lib order;
-    save_playlist lib;
-    refresh_artists_albums_sync lib;  (* could be slow... *)
+      dir.tracks <- Iarray.of_array sec.tracks.entries;
+    ) sec.current;
+    restore_playlist sec order;
+    save_playlist sec;
+    refresh_artists_albums_sync sec;  (* could be slow... *)
   )
 
-let remove_selected lib =
-  remove_if (Table.is_selected lib.tracks) lib (Table.num_selected lib.tracks)
+let remove_selected sec =
+  remove_if (Table.is_selected sec.tracks) sec (Table.num_selected sec.tracks)
 
-let remove_unselected lib =
-  remove_if (fun i -> not (Table.is_selected lib.tracks i)) lib
-    (Table.length lib.tracks - Table.num_selected lib.tracks)
+let remove_unselected sec =
+  remove_if (fun i -> not (Table.is_selected sec.tracks i)) sec
+    (Table.length sec.tracks - Table.num_selected sec.tracks)
 
 let num_invalid entries =
   Array.fold_left (fun n track ->
     n + Bool.to_int (Data.is_invalid track)
   ) 0 entries
 
-let remove_invalid lib all =
+let remove_invalid sec all =
   remove_if (fun i ->
-    (all || is_selected lib i) && Data.is_invalid lib.tracks.entries.(i)
-  ) lib (num_invalid (if all then lib.tracks.entries else selected lib))
+    (all || is_selected sec i) && Data.is_invalid sec.tracks.entries.(i)
+  ) sec (num_invalid (if all then sec.tracks.entries else selected sec))
 
-let remove_duplicates lib all =
+let remove_duplicates sec all =
   let mems = ref Set.empty in
   let dups = ref IntSet.empty in
   Array.iteri (fun i (track : track) ->
-    if not (M3u.is_separator track.path) && (all || is_selected lib i) then
+    if not (M3u.is_separator track.path) && (all || is_selected sec i) then
     (
       if Set.mem track.path !mems then
         dups := IntSet.add i !dups
       else
         mems := Set.add track.path !mems
     )
-  ) lib.tracks.entries;
-  remove_if (fun i -> IntSet.mem i !dups) lib (IntSet.cardinal !dups)
+  ) sec.tracks.entries;
+  remove_if (fun i -> IntSet.mem i !dups) sec (IntSet.cardinal !dups)
 
 
-let replace_all lib tracks =
-  if lib.tracks.entries = [||] then
-    insert lib 0 tracks
+let replace_all sec tracks =
+  if sec.tracks.entries = [||] then
+    insert sec 0 tracks
   else
   (
-    remove_all lib;
-    insert lib 0 tracks;
-    Table.drop_undo lib.tracks;
+    remove_all sec;
+    insert sec 0 tracks;
+    Table.drop_undo sec.tracks;
   )
 
-let replace_map lib map all =
-  Table.push_undo lib.tracks;
-  let entries = lib.tracks.entries in
+let replace_map sec map all =
+  Table.push_undo sec.tracks;
+  let entries = sec.tracks.entries in
   Array.iteri (fun i (track : track) ->
-    if all || is_selected lib i then
+    if all || is_selected sec i then
       match Map.find_opt track.path map with
-      | None -> deselect lib i i
+      | None -> deselect sec i i
       | Some track' ->
         entries.(i) <- {track' with pos = track.pos};
-        select lib i i;
+        select sec i i;
   ) entries
 
 
-let move_selected lib d =
-  assert (current_is_playlist lib);
-  if Table.num_selected lib.tracks > 0 then
+let move_selected sec d =
+  assert (current_is_playlist sec);
+  if Table.num_selected sec.tracks > 0 then
   (
-    let order = normalize_playlist lib in
-    let i = Option.get (first_selected lib) in
-    let j = Option.get (last_selected lib) + 1 in
-    let _js = Table.move_selected lib.tracks d in
-    renumber lib (max 0 (min i (i + d))) (min (length lib) (max j (j + d)));
-    Array.iteri (fun i (track : track) -> track.pos <- i) lib.tracks.entries;
-    restore_playlist lib order;
-    save_playlist lib;
+    let order = normalize_playlist sec in
+    let i = Option.get (first_selected sec) in
+    let j = Option.get (last_selected sec) + 1 in
+    let _js = Table.move_selected sec.tracks d in
+    renumber sec (max 0 (min i (i + d))) (min (length sec) (max j (j + d)));
+    Array.iteri (fun i (track : track) -> track.pos <- i) sec.tracks.entries;
+    restore_playlist sec order;
+    save_playlist sec;
   )
 
-let reverse_selected lib =
-  assert (current_is_playlist lib);
-  if Table.num_selected lib.tracks > 1 then
+let reverse_selected sec =
+  assert (current_is_playlist sec);
+  if Table.num_selected sec.tracks > 1 then
   (
-    let order = normalize_playlist lib in
-    let i = Option.get (first_selected lib) in
-    let j = Option.get (last_selected lib) + 1 in
-    let _js = Table.reverse_selected lib.tracks in
-    renumber lib i j;
-    restore_playlist lib order;
-    save_playlist lib;
+    let order = normalize_playlist sec in
+    let i = Option.get (first_selected sec) in
+    let j = Option.get (last_selected sec) + 1 in
+    let _js = Table.reverse_selected sec.tracks in
+    renumber sec i j;
+    restore_playlist sec order;
+    save_playlist sec;
   )
 
-let reverse_all lib =
-  assert (current_is_playlist lib);
-  let len = Table.length lib.tracks in
+let reverse_all sec =
+  assert (current_is_playlist sec);
+  let len = Table.length sec.tracks in
   if len > 1 then
   (
-    let order = normalize_playlist lib in
-    Table.reverse_all lib.tracks;
-    renumber_all lib;
-    restore_playlist lib order;
-    save_playlist lib;
+    let order = normalize_playlist sec in
+    Table.reverse_all sec.tracks;
+    renumber_all sec;
+    restore_playlist sec order;
+    save_playlist sec;
   )
 
-let reorder_all lib =
-  assert (current_is_playlist lib);
-  Array.iteri (fun i (track : track) -> track.pos <- i) lib.tracks.entries;
-  save_playlist lib
+let reorder_all sec =
+  assert (current_is_playlist sec);
+  Array.iteri (fun i (track : track) -> track.pos <- i) sec.tracks.entries;
+  save_playlist sec
 
 
 (* Playlist Repair *)
@@ -2097,30 +2205,59 @@ let repair_path (map : repair_map) base_path path =
 
 (* Undo *)
 
-let unredo lib f list =
+let unredo sec f list =
   if !list <> [] then
   (
-    let order = normalize_playlist lib in
-    f lib.tracks;
-    Array.iteri (fun i (track : track) -> track.pos <- i) lib.tracks.entries;
-    restore_playlist lib order;
-    save_playlist lib
+    let order = normalize_playlist sec in
+    f sec.tracks;
+    Array.iteri (fun i (track : track) -> track.pos <- i) sec.tracks.entries;
+    restore_playlist sec order;
+    save_playlist sec
   )
 
-let undo lib = unredo lib Table.pop_undo lib.tracks.undos
-let redo lib = unredo lib Table.pop_redo lib.tracks.redos
+let undo sec = unredo sec Table.pop_undo sec.tracks.undos
+let redo sec = unredo sec Table.pop_redo sec.tracks.redos
 
 
 (* Persistence *)
 
+let print_section =
+  let open Text.Print in
+  record (fun (x : section) -> [
+    "search", list string
+      ((if x.search.text = "" then [""] else []) @ Edit.history x.search);
+    "browser_scroll", int x.browser.vscroll;
+    "browser_current",
+      option string (Option.map (fun dir -> dir.path) x.current);
+  ])
+
+let parse_section u (sec : section) =
+  let open Text.Parse in
+  record (fun r ->
+    apply (r $? "search") (list string)
+      (fun ss ->
+        if ss <> [] then
+        (
+          set_search' sec (List.hd ss);
+          Edit.set sec.search (List.hd ss);
+          Edit.set_history sec.search (List.tl ss) [];
+        )
+      );
+    apply (r $? "browser_scroll") (num 0 (max 0 (Table.length sec.browser - 1)))
+      (fun i -> Table.set_vscroll sec.browser i 1 4);
+    apply (r $? "browser_current") string
+      (fun i ->
+        sec.current <- None;
+        Option.iter (select_dir sec)
+          (Array.find_index (fun (dir : dir) -> dir.path = i)
+            sec.browser.entries);
+      );
+  ) u
+
 let print_state lib =
   let open Text.Print in
   record (fun lib -> [
-    "search", list string
-      ((if lib.search.text = "" then [""] else []) @ Edit.history lib.search);
-    "browser_scroll", int lib.browser.vscroll;
-    "browser_current",
-      option string (Option.map (fun dir -> dir.path) lib.current);
+    "sections", array print_section lib.sections;
     "lib_cover", bool lib.covers_shown;
     "views_dir_default", Print.views true lib.views_dir_default;
     "views_album_default", Print.views true lib.views_album_default;
@@ -2131,49 +2268,38 @@ let print_intern lib =
   let open Text.Print in
   print_state lib @@@
   record (fun lib -> [
-    "browser_pos", option int lib.browser.pos;
-    "browser_length", int (Array.length lib.browser.entries);
-    "browser_selected", option (pair int string)
-      (Option.map (fun i -> i, lib.browser.entries.(i).name)
-        (selected_dir lib));
-    "tracks_pos", option int lib.tracks.pos;
-    "tracks_vscroll", int lib.tracks.vscroll;
-    "tracks_hscroll", int lib.tracks.hscroll;
-    "tracks_length", int (Array.length lib.tracks.entries);
+    "sections_intern", array (record (fun (x : section) -> [
+      "browser_pos", option int x.browser.pos;
+      "browser_length", int (Array.length x.browser.entries);
+      "browser_selected", option (pair int string)
+        (Option.map (fun i -> i, x.browser.entries.(i).name)
+          (selected_dir x));
+      "tracks_pos", option int x.tracks.pos;
+      "tracks_vscroll", int x.tracks.vscroll;
+      "tracks_hscroll", int x.tracks.hscroll;
+      "tracks_length", int (Array.length x.tracks.entries);
+      "lib_error", string x.error;
+      "lib_error_time", float x.error_time;
+    ])) lib.sections;
     "root_length", int (Iarray.length lib.root.children);
-    "lib_error", string lib.error;
-    "lib_error_time", float lib.error_time;
   ]) lib
 
 let parse_state lib =
   let open Text.Parse in
   record (fun r ->
-    refresh_browser lib;
-    apply (r $? "search") (list string)
-      (fun ss ->
-        if ss <> [] then
-        (
-          set_search' lib (List.hd ss);
-          Edit.set lib.search (List.hd ss);
-          Edit.set_history lib.search (List.tl ss) [];
-        )
-      );
-    apply (r $? "browser_scroll") (num 0 (max 0 (length_browser lib - 1)))
-      (fun i -> Table.set_vscroll lib.browser i 1 4);
     apply (r $? "views_dir_default") Parse.views
       (fun v -> lib.views_dir_default <- v);
     apply (r $? "views_album_default") Parse.views
       (fun v -> lib.views_album_default <- v);
     apply (r $? "views_playlist_default") Parse.views
       (fun v -> lib.views_playlist_default <- v);
-    apply (r $? "browser_current") string
-      (fun i ->
-        lib.current <- None;
-        Option.iter (select_dir lib)
-          (Array.find_index (fun (dir : dir) -> dir.path = i)
-            lib.browser.entries);
-      );
     apply (r $? "lib_cover") bool
       (fun b -> lib.covers_shown <- b);
-    refresh_artists_albums_tracks lib;
+    apply (r $? "sections") (array Fun.id)
+      (fun (us : Text.t array) ->
+        for i = 0 to min (Array.length us) (Array.length lib.sections) - 1 do
+          parse_section us.(i) lib.sections.(i)
+        done
+      );
+    refresh_all lib;
   )

@@ -3,6 +3,7 @@
 open Audio_file
 
 type state = State.t
+type section = Library.section
 type dir = Library.dir
 
 
@@ -21,106 +22,122 @@ module Map = Map.Make(String)
 
 (* Commands *)
 
+let view_sections (st : state) =
+  st.geometry.library_split - Bool.to_int st.geometry.log_shown
+
+let iter_visible_sections (st : state) f =
+  for i = 0 to st.geometry.library_split - 1 do f st.library.sections.(i) done
+
+
 let error_flash (st : state) =
   let (module WindowUi) = Option.get st.layout in
-  WindowUi.Library.Browser.error_box ()
-
-
-let rescan_all_avail (st : state) =
-  st.library.root.children <> [||]
-let rescan_all (st : state) mode =
-  Option.iter (fun dir ->
-    if Data.is_dir dir then Library.rescan_dirs st.library mode [|dir|]
-  ) st.library.current
-
-let rescan_one_avail (st : state) =
-  st.library.current <> None && rescan_all_avail st
-let rescan_one (st : state) mode =
-  Option.iter (fun dir ->
-    if Data.is_dir dir then Library.rescan_dirs st.library mode [|dir|]
-  ) st.library.current
-
-let insert_avail (st : state) =
-  not st.geometry.filesel_shown
-let insert (st : state) =
-  Run_filesel.filesel st `Dir `Read "" "" (fun path ->
-    let roots = st.library.root.children in
-    if not (Library.insert_roots st.library [path] (Iarray.length roots)) then
-      error_flash st;
-    State.focus_library st st.library.browser;
+  iter_visible_sections st (fun sec ->
+    let (module SectionUi) = WindowUi.Library.sections.(sec.index) in
+    SectionUi.Browser.error_box ()
   )
 
-let rename_avail (st : state) i_opt =
-  match i_opt with
-  | None -> false
-  | Some i -> not (Data.is_all st.library.browser.entries.(i))
+let _ = Run_filesel.library_error_flash := error_flash  (* tie knot *)
 
-let rename (st : state) i_opt =
+
+let rescan_all_avail (st : state) _sec =
+  st.library.root.children <> [||]
+
+let rescan_all (st : state) (sec : section) mode =
+  Option.iter (fun dir ->
+    if Data.is_dir dir then Library.rescan_dirs st.library mode [|dir|]
+  ) sec.current
+
+let rescan_one_avail (st : state) (sec : section) =
+  sec.current <> None && rescan_all_avail st sec
+
+let rescan_one (st : state) (sec : section) mode =
+  Option.iter (fun dir ->
+    if Data.is_dir dir then Library.rescan_dirs st.library mode [|dir|]
+  ) sec.current
+
+let insert_avail (st : state) _sec =
+  not st.geometry.filesel_shown
+
+let insert (st : state) (sec : section) =
+  Run_filesel.filesel st `Dir `Read "" "" (fun path ->
+    let roots = st.library.root.children in
+    if
+      not (Library.insert_roots st.library (Some sec) [path]
+        (Iarray.length roots))
+    then
+      error_flash st;
+    State.focus_library st sec.browser;
+  )
+
+let rename_avail (st : state) (sec : section) i_opt =
+  Option.exists (fun (dir : dir) ->
+    not (Data.is_all sec.browser.entries.(sec.index))
+  ) sec.current
+
+let rename (st : state) (sec : section) i_opt =
   Option.iter (fun i ->
     if i > 0 then
     (
-      let dir = st.library.browser.entries.(i) in
+      let dir = sec.browser.entries.(i) in
       State.defocus_all st;
       Edit.focus st.library.rename;
       Edit.set st.library.rename dir.name;
       Ui.modal st.geometry.ui "lib.rename";
-      Library.start_rename st.library i;
+      Library.start_rename st.library sec i;
     )
   ) i_opt
 
 
-let reverse_avail (st : state) =
-  match st.library.current with
-  | None -> false
-  | Some dir -> not dir.view.folded && Iarray.length dir.children > 1
+let reverse_avail _st (sec : section) =
+  Option.exists (fun (dir : dir) ->
+    not dir.view.(sec.index).folded && Iarray.length dir.children > 1
+  ) sec.current
 
-let reverse (st : state) =
+let reverse _st (sec : section) =
   Option.iter (fun (dir : dir) ->
-    Library.reverse_dir st.library dir
-  ) st.library.current
+    Library.reverse_dir sec dir
+  ) sec.current
 
 
-let remove_avail (st : state) =
-  Library.current_is_root st.library
+let remove_avail _st (sec : section) =
+  Library.current_is_root sec
 
-let remove (st : state) =
+let remove (st : state) (sec : section) =
   Option.iter (fun (dir : dir) ->
-    if not (Library.remove_roots st.library [dir.path]) then
+    if not (Library.remove_roots st.library (Some sec) [dir.path]) then
       error_flash st
-  ) st.library.current
+  ) sec.current
 
-let remove_list_avail (st : state) =
-  Library.current_is_playlist st.library ||
-  Library.current_is_viewlist st.library
+let remove_list_avail _st (sec : section) =
+  Library.current_is_playlist sec || Library.current_is_viewlist sec
 
-let remove_list (st : state) =
-  let lib = st.library in
+let remove_list (st : state) (sec : section) =
   Option.iter (fun (dir : dir) ->
     if Data.is_playlist dir && dir.tracks <> [||] then
     (
-      Library.error lib "Playlist is not empty";
+      Library.error st.library (Some sec) "Playlist is not empty";
       error_flash st;
     )
     else
     (
       assert (Data.is_playlist dir || Data.is_viewlist dir);
       (try File.delete dir.path with Sys_error msg ->
-        Library.error lib ("Error deleting file " ^ dir.path ^ ", " ^ msg);
+        Library.error st.library (Some sec)
+          ("Error deleting file " ^ dir.path ^ ", " ^ msg);
         error_flash st;
       );
-      if not (Library.remove_dir lib dir.path) then
+      if not (Library.remove_dir sec dir.path) then
         error_flash st
       else
-        Library.refresh_artists_albums_tracks lib
+        Library.refresh_artists_albums_tracks sec
     )
-  ) lib.current
+  ) sec.current
 
 
-let create_list (st : state) ext s view_opt path =
-  let lib = st.library in
-  (match Library.find_dir lib File.(dir path // "") with
+let create_list (st : state) (sec : section) ext s view_opt path =
+  (match Library.find_dir st.library File.(dir path // "") with
   | None ->
-    Library.error lib
+    Library.error st.library (Some sec)
       ("Error creating file " ^ path ^ ", path is outside library");
     error_flash st;
   | Some parent ->
@@ -130,60 +147,80 @@ let create_list (st : state) ext s view_opt path =
       else path ^ ext
     in
     File.save `Bin path s;
-    match Library.insert_dir lib path with
+    match Library.insert_dir sec path with
     | None -> raise (Sys_error "library is out of sync")
     | Some dir ->
-      Library.fold_dir lib parent false;
-      Option.iter (fun view -> dir.view <- view) view_opt;
-      if view_opt = None then Library.clear_search lib;
-      State.focus_library st lib.browser;
-      Option.iter (Library.select_dir lib)
-        (Array.find_index ((==) dir) lib.browser.entries)
+      Library.fold_dir sec parent false;
+      Option.iter (fun view ->
+        dir.view <- Array.init Library.max_sections
+          (fun i -> if i = 0 then view else Library.make_views ())
+      ) view_opt;
+      if view_opt = None then Library.clear_search sec;
+      State.focus_library st sec.browser;
+      Option.iter (Library.select_dir sec)
+        (Array.find_index ((==) dir) sec.browser.entries)
   );
-  State.focus_table st lib.tracks
+  State.focus_table st sec.tracks
 
-let create_playlist_avail (st : state) =
-  Library.current_is_dir st.library &&
-  not (Library.current_is_all st.library)
+let create_playlist_avail _st (sec : section) =
+  Library.current_is_dir sec && not (Library.current_is_all sec)
 
-let create_playlist (st : state) =
+let create_playlist (st : state) (sec : section) =
   Option.iter (fun (dir : dir) ->
     let path = if Data.is_dir dir then dir.path else File.dir dir.path in
     Run_filesel.filesel st `File `Write path ".m3u"
-      (create_list st ".m3u" "" None);
-  ) st.library.current
+      (create_list st sec ".m3u" "" None);
+  ) sec.current
 
-let create_viewlist_avail (st : state) =
-  st.library.tracks.entries <> [||] &&
-  ( st.library.search.text <> "" ||
-    Table.num_selected st.library.artists > 0 ||
-    Table.num_selected st.library.albums > 0 )
+let create_viewlist_avail _st (sec : section) =
+  sec.tracks.entries <> [||] &&
+  ( sec.search.text <> "" ||
+    Table.num_selected sec.artists > 0 ||
+    Table.num_selected sec.albums > 0 )
 
-let create_viewlist (st : state) =
+let create_viewlist (st : state) (sec : section) =
   Option.iter (fun (dir : dir) ->
-    let query = Library.make_viewlist st.library dir in
-    let view = Library.clone_views dir.view in
+    let query = Library.make_viewlist sec dir in
+    let view = Library.clone_views dir.view.(sec.index) in
     let path = if Data.is_dir dir then dir.path else File.dir dir.path in
     Run_filesel.filesel st `File `Write path ".m3v"
-      (create_list st ".m3v" query (Some view));
-  ) st.library.current
+      (create_list st sec ".m3v" query (Some view));
+  ) sec.current
 
 
-let copy_view_avail (st : state) = st.library.current <> None
-let copy_view (st : state) =
-  Library.copy_views st.library;
+let search_avail _st _sec =
+  true
+
+let search (st : state) (sec : section) =
+  let i =
+    if sec.index < view_sections st then sec.index else
+    (
+      if sec.index = 0 then Run_view.library_split st 2;
+      0
+    )
+  in
+  State.focus_edit st st.library.sections.(i).search
+
+
+let copy_view_avail _st (sec : section) =
+  sec.current <> None
+
+let copy_view (st : state) (sec : section) =
+  Library.copy_views sec;
   State.save st
 
-let paste_view_avail (st : state) =
-  st.library.current <> None && st.library.views_clip <> None
-let paste_view (st : state) =
-  Library.paste_views st.library
+let paste_view_avail (st : state) (sec : section) =
+  sec.current <> None && st.library.views_clip <> None
 
-let propagate_view_avail (st : state) =
-  st.library.current <> None &&
-  Iarray.length (Option.get st.library.current).children > 0
-let propagate_view (st : state) =
-  Library.propagate_views st.library true true
+let paste_view _st (sec : section) =
+  Library.paste_views sec
+
+let propagate_view_avail _st (sec : section) =
+  sec.current <> None &&
+  Iarray.length (Option.get sec.current).children > 0
+
+let propagate_view _st (sec : section) =
+  Library.propagate_views sec true true
 
 (*
 let inherit_view_avail (st : state) = propagate_view_avail st
@@ -216,20 +253,19 @@ let copy_view (st : state) (parent : dir) =
 *)
 
 
-let playlists_avail (st : state) =
-  st.library.log = None &&
-  match st.library.current with
+let playlists_avail (st : state) (sec : section) =
+  sec.index < view_sections st &&
+  match sec.current with
   | None -> false
   | Some dir -> Data.exists_dir Data.is_playlist dir
 
-let playlists_modify f g (st : state) dir_opt =
+let playlists_modify f g (st : state) (sec : section) dir_opt =
   Option.iter (fun dir ->
-    let lib = st.library in
-    if Option.exists ((==) dir) lib.current
-    && Library.current_is_plain_playlist lib then
-      g st (Run_view.tracks_view st) true
+    if Option.exists ((==) dir) sec.current
+    && Library.current_is_plain_playlist sec then
+      g st (Run_view.tracks_view st sec) true
     else
-      f st dir
+      f st (Some sec) dir
   ) dir_opt
 
 let absolute_playlist_avail = playlists_avail
@@ -248,77 +284,18 @@ let repair_playlist_avail = playlists_avail
 let repair_playlist = Run_view.(playlists_modify repair_dir repair_view)
 
 
-(* Drag & Drop *)
-
-let drag_on_browser (st : state) =
-  let geo = st.geometry in
-  if geo.library_shown then
-  (
-    let lib = st.library in
-    let browser = lib.browser in
-    let (module WindowUi) = Option.get st.layout in
-
-    Option.iter (function
-      | (Some i, _)->
-        let dir = browser.entries.(i) in
-        if Data.is_playlist dir then
-        (
-          (* Drag over playlist browser entry: highlight target entry *)
-          Ui.delay geo.ui
-            (fun () -> WindowUi.Library.Browser.drag `Inside browser)
-        )
-      | _ -> ()
-    ) (WindowUi.Library.Browser.mouse [||] browser)
-  )
-
-let drop_on_browser (st : state) tracks =
-  let geo = st.geometry in
-  if geo.library_shown then
-  (
-    let lib = st.library in
-    let browser = lib.browser in
-    let (module WindowUi) = Option.get st.layout in
-
-    Option.iter (function
-      | (Some i, _) ->
-        let dir = browser.entries.(i) in
-        if Data.is_playlist dir then
-        (
-          (* Drop onto playlist browser entry: send tracks there *)
-          (* Since the dir might not be selected, and updating views is
-           * asynchronous, write to file directly *)
-          (try
-            let s = File.load `Bin dir.path in
-            let s' = Track.to_m3u (Array.append (Track.of_m3u s) tracks) in
-            File.save `Bin dir.path s'
-          with exn ->
-            Storage.log_exn "file" exn ("modifying playlist " ^ dir.path)
-          );
-          if Library.selected_dir lib = Some i then
-          (
-            Library.deselect_dir lib;  (* force reload *)
-            Library.select_dir lib i;
-            (*if st.playlist.table.focus then Library.deselect_all lib;*)
-            Library.refresh_artists_albums_tracks lib;
-          );
-        )
-      | _ -> ()
-    ) (WindowUi.Library.Browser.mouse [||] browser)
-  )
-
-
 (* Browser *)
 
-let run_browser (st : state) =
+let run_browser (st : state) (sec : section) =
   let lib = st.library in
   let geo = st.geometry in
   let win = Ui.window geo.ui in
 
   let (module WindowUi) = Option.get st.layout in
-  let module LibraryUi = WindowUi.Library in
-  let module BrowserUi = LibraryUi.Browser in
+  let (module SectionUi) = WindowUi.Library.sections.(sec.index) in
+  let module BrowserUi = SectionUi.Browser in
 
-  let browser = lib.browser in
+  let browser = sec.browser in
   let entries = browser.entries in  (* could change concurrently *)
 
   if Library.rescan_busy lib <> None && Run_view.spin_changed st then
@@ -328,64 +305,66 @@ let run_browser (st : state) =
     match st.control.current with Some track -> track.path | None -> "" in
   let pp_entry i =
     let dir = entries.(i) in
+    let view = dir.view.(sec.index) in
     let spinning =
       match Library.rescan_busy lib with
       | None -> false
       | Some path ->
         path = dir.path ||
-        dir.view.folded && String.starts_with ~prefix: dir.path path
+        view.folded && String.starts_with ~prefix: dir.path path
     in
     let spin = if not spinning then "" else " " ^ Run_view.spin st
-    and folded = if dir.children = [||] then None else Some dir.view.folded
+    and folded = if dir.children = [||] then None else Some view.folded
     and c =
       if dir.path = File.(dir playing_path // "")
-      || dir.view.folded && String.starts_with ~prefix: dir.path playing_path
+      || view.folded && String.starts_with ~prefix: dir.path playing_path
       then `White
       else Ui.text_color geo.ui
     in dir.nest, folded, c, dir.name ^ spin
   in
 
-  let dir = Library.selected_dir lib in
-  (match BrowserUi.table browser pp_entry (lib.log = None) with
+  let dir = Library.selected_dir sec in
+  let active = sec.index < view_sections st in
+  (match BrowserUi.table browser pp_entry active with
   | `None | `Scroll | `Move _ | `Abort -> ()
 
   | `Select ->
     (* TODO: allow multiple selections *)
-    Library.error lib "";
+    Library.error lib (Some sec) "";
     State.focus_library st browser;
-    if Library.selected_dir lib <> dir then
+    if Library.selected_dir sec <> dir then
     (
-      (match Library.selected_dir lib with
-      | None -> Library.deselect_dir lib
-      | Some i -> Library.select_dir lib i  (* do bureaucracy *)
+      (match Library.selected_dir sec with
+      | None -> Library.deselect_dir sec
+      | Some i -> Library.select_dir sec i  (* do bureaucracy *)
       );
       (*Library.deselect_all lib;*)
-      Library.refresh_artists_albums_tracks lib;
+      Library.refresh_artists_albums_tracks sec;
     );
 
   | `Fold i ->
     (* Click on triangle: fold/unfold entry *)
-    Library.error lib "";
+    Library.error lib (Some sec) "";
     let dir = browser.entries.(i) in
-    Library.fold_dir st.library dir (not dir.view.folded);
+    Library.fold_dir sec dir (not dir.view.(sec.index).folded);
 
   | `Click (Some i, _) ->
-    Library.error lib "";
+    Library.error lib (Some sec) "";
     if Api.Mouse.is_pressed `Left then State.focus_library st browser;
-    if Library.selected_dir lib <> dir then
+    if Library.selected_dir sec <> dir then
     (
       (* Click on different dir name: switch view *)
-      (match Library.selected_dir lib with
-      | None -> Library.deselect_dir lib
-      | Some i -> Library.select_dir lib i  (* do bureaucracy *)
+      (match Library.selected_dir sec with
+      | None -> Library.deselect_dir sec
+      | Some i -> Library.select_dir sec i  (* do bureaucracy *)
       );
       (*if st.playlist.table.focus then Library.deselect_all lib;  (* can this happen? *)*)
-      Library.refresh_artists_albums_tracks lib;
+      Library.refresh_artists_albums_tracks sec;
     );
     if Api.Mouse.is_pressed `Left && Api.Key.are_modifiers_down [`Shift] then
     (
       (* Shift-Click on dir name: rename *)
-      rename st (Some i)
+      rename st sec (Some i)
     )
     else if
       Api.Mouse.(is_pressed `Left &&
@@ -399,31 +378,31 @@ let run_browser (st : state) =
       let run () =
         (* May be asynchronous; pre-compute all but selected_tracks *)
         if not cmd then
-          Run_view.queue_on_playlist st lib.tracks.entries
+          Run_view.queue_on_playlist st sec.tracks.entries
             (if triple then `Replace else `Jump)
         else if is_sel && not triple then
-          Run_view.queue_on_playlist st lib.tracks.entries
+          Run_view.queue_on_playlist st sec.tracks.entries
             `Queue
       in
-      let n_artists = Table.num_selected lib.artists in
-      let n_albums = Table.num_selected lib.albums in
-      if n_artists <> 0 && n_artists <> Table.length lib.artists
-      || n_albums <> 0 && n_albums <> Table.length lib.albums then
+      let n_artists = Table.num_selected sec.artists in
+      let n_albums = Table.num_selected sec.albums in
+      if n_artists <> 0 && n_artists <> Table.length sec.artists
+      || n_albums <> 0 && n_albums <> Table.length sec.albums then
       (
-        Table.deselect_all lib.artists;   (* deactivate inner filters *)
-        Table.deselect_all lib.albums;
-        Library.refresh_albums_tracks lib ~after: run;  (* could be slow... *)
+        Table.deselect_all sec.artists;   (* deactivate inner filters *)
+        Table.deselect_all sec.albums;
+        Library.refresh_albums_tracks sec ~after: run;  (* could be slow... *)
       )
       else if cmd then
-        Library.refresh_tracks lib ~after: run  (* could be slow... *)
+        Library.refresh_tracks sec ~after: run  (* could be slow... *)
       else
         run ()
     )
 
   | `Click (None, _) ->
     (* Click into empty space: deselect everything *)
-    Library.error lib "";
-    Library.deselect_dir lib;
+    Library.error lib (Some sec) "";
+    Library.deselect_dir sec;
     if Api.Mouse.is_pressed `Left then State.focus_library st browser;
 
   | `Drag (_, motion, traj) ->
@@ -431,7 +410,7 @@ let run_browser (st : state) =
     if Api.Key.are_modifiers_down [] then
     (
       (* State.focus_library browser st; *)  (* don't steal after double-click! *)
-      if lib.tracks.entries <> [||] then
+      if sec.tracks.entries <> [||] then
       (
         let outside =
           match traj with
@@ -444,7 +423,7 @@ let run_browser (st : state) =
 
       (* Intra-browser drag *)
       Option.iter (function
-        | (Some i, _) when Library.selected_dir lib <> Some i ->
+        | (Some i, _) when Library.selected_dir sec <> Some i ->
           Option.iter (fun j ->
             let dir = browser.entries.(j) in
             if
@@ -459,9 +438,9 @@ let run_browser (st : state) =
             else
             (
               (* Drag over other browser entry *)
-              drag_on_browser st;
+              iter_visible_sections st (Run_view.drag_on_browser st);
             )
-          ) (Library.selected_dir lib)
+          ) (Library.selected_dir sec)
         | _ -> ()
       ) (BrowserUi.mouse [||] browser)
     )
@@ -471,12 +450,12 @@ let run_browser (st : state) =
     if Api.Key.are_modifiers_down [] then
     (
       (* Drop onto playlist: send directory contents to playlist *)
-      let tracks = lib.tracks.entries in
+      let tracks = sec.tracks.entries in
       Run_view.drop_on_playlist st tracks;
 
       (* Intra-browser drop *)
       Option.iter (function
-        | (Some i, _) when Library.selected_dir lib <> Some i ->
+        | (Some i, _) when Library.selected_dir sec <> Some i ->
           Option.iter (fun j ->
             let dir = browser.entries.(j) in
             if
@@ -492,101 +471,119 @@ let run_browser (st : state) =
                 then Iarray.length lib.root.children
                 else Library.find_parent_pos lib entries.(i)
               in
-              Library.move_dir lib parent pos
+              Library.move_dir sec parent pos
                 (if pos' > pos then pos' - 1 else pos');
             )
             else
             (
               (* Drop on other browser entry *)
-              drop_on_browser st tracks;
+              iter_visible_sections st
+                (fun sec -> Run_view.drop_on_browser st sec tracks);
             )
-          ) (Library.selected_dir lib)
+          ) (Library.selected_dir sec)
         | _ -> ()
       ) (BrowserUi.mouse [||] browser)
     )
 
   | `Menu _ ->
     (* Right-click on browser: context menu *)
-    Library.error lib "";
+    Library.error lib (Some sec) "";
     State.focus_library st browser;
-    if Library.selected_dir lib <> dir then
+    if Library.selected_dir sec <> dir then
     (
       (* Click on different dir name: switch view *)
-      (match Library.selected_dir lib with
-      | None -> Library.deselect_dir lib
-      | Some i -> Library.select_dir lib i  (* do bureaucracy *)
+      (match Library.selected_dir sec with
+      | None -> Library.deselect_dir sec
+      | Some i -> Library.select_dir sec i  (* do bureaucracy *)
       );
       (*Library.deselect_all lib;*)
-      Library.refresh_artists_albums_tracks lib;
+      Library.refresh_artists_albums_tracks sec;
     );
     let c = Ui.text_color geo.ui in
     let all, quant =
-      if lib.current = None then true, " All" else false, "" in
+      if sec.current = None then true, " All" else false, "" in
     let pls =
-      if lib.current = None || Library.current_is_playlist lib then "" else "s" in
+      if sec.current = None || Library.current_is_playlist sec then "" else "s" in
+(*
     let _templ =
-      if Library.(current_is_playlist lib || current_is_viewlist lib) then
+      if Library.(current_is_playlist sec || current_is_viewlist sec) then
         "Playlists"
-      else if Library.current_is_album lib then
+      else if Library.current_is_album sec then
         "Album Folders"
       else
         "Folders"
     in
+*)
     Run_popup.command_menu st (Iarray.concat [
       [|
         `Entry (c, "Rescan" ^ quant ^ " Quick", Layout.KeyBind.rescan,
-          if all then rescan_all_avail st else rescan_one_avail st),
-          (fun () -> (if all then rescan_all else rescan_one) st `Quick);
+          (if all then rescan_all_avail else rescan_one_avail) st sec),
+          (fun () -> (if all then rescan_all else rescan_one) st sec `Quick);
         `Entry (c, "Rescan" ^ quant ^ " Thorough", Layout.KeyBind.rescan2,
-          if all then rescan_all_avail st else rescan_one_avail st),
-          (fun () -> (if all then rescan_all else rescan_one) st `Thorough);
+          (if all then rescan_all_avail else rescan_one_avail) st sec),
+          (fun () -> (if all then rescan_all else rescan_one) st sec `Thorough);
         `Separator, ignore;
-        `Entry (c, "Add Root...", Layout.KeyBind.add_dir, insert_avail st),
-          (fun () -> insert st);
-        `Entry (c, "Remove Root", Layout.KeyBind.del_dir, remove_avail st),
-          (fun () -> remove st);
+        `Entry (c, "Add Root...", Layout.KeyBind.add_dir,
+          insert_avail st sec),
+          (fun () -> insert st sec);
+        `Entry (c, "Remove Root", Layout.KeyBind.del_dir,
+          remove_avail st sec),
+          (fun () -> remove st sec);
         `Separator, ignore;
-        `Entry (c, "Create Playlist...", Layout.KeyBind.new_dir, create_playlist_avail st),
-          (fun () -> create_playlist st);
-        `Entry (c, "Create Viewlist...", Layout.KeyBind.view_dir, create_viewlist_avail st),
-          (fun () -> create_playlist st);
-        `Entry (c, "Rename", Layout.KeyBind.name_dir, rename_avail st (Library.selected_dir lib)),
-          (fun () -> rename st (Library.selected_dir lib));
+        `Entry (c, "Create Playlist...", Layout.KeyBind.new_dir,
+          create_playlist_avail st sec),
+          (fun () -> create_playlist st sec);
+        `Entry (c, "Create Viewlist...", Layout.KeyBind.view_dir,
+          create_viewlist_avail st sec),
+          (fun () -> create_playlist st sec);
+        `Entry (c, "Rename", Layout.KeyBind.name_dir,
+          rename_avail st sec (Library.selected_dir sec)),
+          (fun () -> rename st sec (Library.selected_dir sec));
         `Entry (c, "Remove " ^
-          (if Library.current_is_viewlist lib then "Viewlist" else "Playlist"),
-          Layout.KeyBind.del_dir, remove_list_avail st),
-          (fun () -> remove_list st);
-        `Entry (c, "Reverse Subfolders", Layout.KeyBind.rev_dir, reverse_avail st),
-          (fun () -> reverse st);
+          (if Library.current_is_viewlist sec then "Viewlist" else "Playlist"),
+          Layout.KeyBind.del_dir, remove_list_avail st sec),
+          (fun () -> remove_list st sec);
+        `Entry (c, "Reverse Subfolders", Layout.KeyBind.rev_dir,
+          reverse_avail st sec),
+          (fun () -> reverse st sec);
         `Separator, ignore;
-        `Entry (c, "Repair Playlist" ^ pls ^ "...", Layout.KeyBind.repair_dir, repair_playlist_avail st),
-          (fun () -> repair_playlist st st.library.current);
-        `Entry (c, "Turn Playlist" ^ pls ^ " Absolute...", Layout.KeyBind.na, absolute_playlist_avail st),
-          (fun () -> absolute_playlist st st.library.current);
-        `Entry (c, "Turn Playlist" ^ pls ^ " Relative...", Layout.KeyBind.na, relative_playlist_avail st),
-          (fun () -> relative_playlist st st.library.current);
+        `Entry (c, "Repair Playlist" ^ pls ^ "...", Layout.KeyBind.repair_dir,
+          repair_playlist_avail st sec),
+          (fun () -> repair_playlist st sec sec.current);
+        `Entry (c, "Turn Playlist" ^ pls ^ " Absolute...", Layout.KeyBind.na,
+          absolute_playlist_avail st sec),
+          (fun () -> absolute_playlist st sec sec.current);
+        `Entry (c, "Turn Playlist" ^ pls ^ " Relative...", Layout.KeyBind.na,
+          relative_playlist_avail st sec),
+          (fun () -> relative_playlist st sec sec.current);
       |];
       if not (Sys.win32 || Sys.cygwin) then [||] else
       [|
-        `Entry (c, "Turn Playlist" ^ pls ^ " Driveless...", Layout.KeyBind.na, driveless_playlist_avail st),
-          (fun () -> driveless_playlist st st.library.current);
-        `Entry (c, "Turn Playlist" ^ pls ^ " Portable...", Layout.KeyBind.na, portable_playlist_avail st),
-          (fun () -> portable_playlist st st.library.current);
+        `Entry (c, "Turn Playlist" ^ pls ^ " Driveless...", Layout.KeyBind.na,
+          driveless_playlist_avail st sec),
+          (fun () -> driveless_playlist st sec sec.current);
+        `Entry (c, "Turn Playlist" ^ pls ^ " Portable...", Layout.KeyBind.na,
+          portable_playlist_avail st sec),
+          (fun () -> portable_playlist st sec sec.current);
       |];
       [|
         `Separator, ignore;
-        `Entry (c, "Search...", Layout.KeyBind.search, lib.current <> None),
-          (fun () -> State.focus_edit st lib.search);
+        `Entry (c, "Search...", Layout.KeyBind.search,
+          search_avail st sec),
+          (fun () -> search st sec);
       |];
-      if lib.current = None then [||] else
+      if sec.current = None then [||] else
       [|
         `Separator, ignore;
-        `Entry (c, "Copy View", Layout.KeyBind.na, copy_view_avail st),
-          (fun () -> copy_view st);
-        `Entry (c, "Paste View", Layout.KeyBind.na, paste_view_avail st),
-          (fun () -> paste_view st);
-        `Entry (c, "Apply View to All Subfolders", Layout.KeyBind.na, propagate_view_avail st),
-          (fun () -> propagate_view st);
+        `Entry (c, "Copy View", Layout.KeyBind.na,
+          copy_view_avail st sec),
+          (fun () -> copy_view st sec);
+        `Entry (c, "Paste View", Layout.KeyBind.na,
+          paste_view_avail st sec),
+          (fun () -> paste_view st sec);
+        `Entry (c, "Apply View to All Subfolders", Layout.KeyBind.na,
+          propagate_view_avail st sec),
+          (fun () -> propagate_view st sec);
       |];
 (*
       Iarray.map (fun (parent : dir) ->
@@ -595,6 +592,16 @@ let run_browser (st : state) =
           (fun () -> propagate_view st parent);
       ) (Iarray.of_list (current :: Library.find_parents lib current));
 *)
+      [|
+        `Separator, ignore;
+        `Entry (c, "Close Browser", Layout.KeyBind.na,
+          sec.index = geo.library_split - 1 && sec.index > 0),
+          (fun () -> Run_view.library_split st sec.index);
+        `Entry (c, "Split Browser", Layout.KeyBind.na,
+          sec.index = geo.library_split - 1 &&
+            geo.library_split < Library.max_sections),
+          (fun () -> Run_view.library_split st (geo.library_split + 1));
+      |];
     ])
   );
 
@@ -602,49 +609,53 @@ let run_browser (st : state) =
 
   (* Browser entry renaming *)
   let rename_had_focus = lib.rename.focus in
-  Option.iter (fun i ->
-    Ui.nonmodal geo.ui "lib.browser/rename";
-    let dir = entries.(i) in
-    let folded = if dir.children = [||] then None else Some dir.view.folded in
-    let area = BrowserUi.Rename.area browser i dir.nest folded in
+  Option.iter (fun (sec', i) ->
+    if sec' = sec then
+    (
+      Ui.nonmodal geo.ui "lib.browser/rename";
+      let dir = entries.(i) in
+      let folded =
+        if dir.children = [||] then None else Some dir.view.(sec.index).folded in
+      let area = BrowserUi.Rename.area browser i dir.nest folded in
 
-    BrowserUi.Rename.box area;
-    let _ = BrowserUi.Rename.edit area 0 (Ui.text_color geo.ui) lib.rename in
-    if Api.Key.is_released `Escape then
-    (
-      Library.end_rename lib false;
-      Edit.defocus lib.rename;
-      State.focus_table st browser;
+      BrowserUi.Rename.box area;
+      let _ = BrowserUi.Rename.edit area 0 (Ui.text_color geo.ui) lib.rename in
+      if Api.Key.is_released `Escape then
+      (
+        Library.end_rename lib false;
+        Edit.defocus lib.rename;
+        State.focus_table st browser;
+      )
+      else if Api.Key.(is_released `Return || is_released `Enter)
+      || Api.Mouse.is_pressed `Left && not (Ui.mouse_over geo.ui area) then
+      (
+        Library.end_rename lib (dir.name <> lib.rename.text);
+        dir.name <- lib.rename.text;
+        Edit.defocus lib.rename;
+        State.focus_table st browser;
+      )
+      else
+        Ui.modal geo.ui "lib.browser/rename"
     )
-    else if Api.Key.(is_released `Return || is_released `Enter)
-    || Api.Mouse.is_pressed `Left && not (Ui.mouse_over geo.ui area) then
-    (
-      Library.end_rename lib (dir.name <> lib.rename.text);
-      dir.name <- lib.rename.text;
-      Edit.defocus lib.rename;
-      State.focus_table st browser;
-    )
-    else
-      Ui.modal geo.ui "lib.browser/rename"
   ) lib.renaming;
 
   (* Keys *)
   if BrowserUi.Key.rename (browser.focus && not rename_had_focus) then
   (
     (* Return or Enter key pressed: rename dir *)
-    Library.error lib "";
-    if not (Library.current_is_all lib) then
-      rename st (Library.selected_dir lib)
+    Library.error lib (Some sec) "";
+    if not (Library.current_is_all sec) then
+      rename st sec (Library.selected_dir sec)
   );
 
-  if BrowserUi.Key.fold browser.focus then
+  if BrowserUi.Key.fold (browser.focus && active) then
   (
     (* Space key pressed: fold/unfold dir *)
-    Library.error lib "";
-    if not (Library.current_is_all lib) then
+    Library.error lib (Some sec) "";
+    if not (Library.current_is_all sec) then
       Option.iter (fun (dir : dir) ->
-        Library.fold_dir lib dir (not dir.view.folded)
-      ) lib.current
+        Library.fold_dir sec dir (not dir.view.(sec.index).folded)
+      ) sec.current
   );
 
   (* Browser drag & drop *)
@@ -658,178 +669,188 @@ let run_browser (st : state) =
           Library.find_parent_pos lib entries.(i)
         | _ -> Iarray.length lib.root.children
       in
-      if not (Library.insert_roots lib dropped pos) then
+      if not (Library.insert_roots lib (Some sec) dropped pos) then
         error_flash st;
     ) (BrowserUi.mouse [||] browser)
   );
 
   (* Scanning indicator *)
-  LibraryUi.Scan.label ();
-  LibraryUi.Scan.indicator (Library.rescan_busy lib <> None);
-  if LibraryUi.Scan.button () then
+  if SectionUi.Scan.shown then
   (
-    let shift = Api.Key.is_modifier_down `Shift in
-    if shift then
-      (* Scanning indicator shift-clicked: purge cached covers *)
-      Library.purge_covers lib;
-
-    if Library.rescan_busy lib = None then
+    SectionUi.Scan.label ();
+    SectionUi.Scan.indicator (Library.rescan_busy lib <> None);
+    if SectionUi.Scan.button () then
     (
-      (* Inactive scanning indicator clicked: rescan *)
-      Library.error lib "";
-      let mode = if shift then `Thorough else `Quick in
-      match Library.selected_dir lib with
-      | None -> Library.rescan_root lib mode
-      | Some i ->
-        let dir = entries.(i) in
-        if Data.is_dir dir then Library.rescan_dirs lib mode [|dir|]
+      let shift = Api.Key.is_modifier_down `Shift in
+      if shift then
+        (* Scanning indicator shift-clicked: purge cached covers *)
+        Library.purge_covers lib;
+
+      if Library.rescan_busy lib = None then
+      (
+        (* Inactive scanning indicator clicked: rescan *)
+        Library.error lib (Some sec) "";
+        let mode = if shift then `Thorough else `Quick in
+        match Library.selected_dir sec with
+        | None -> Library.rescan_root lib mode
+        | Some i ->
+          let dir = entries.(i) in
+          if Data.is_dir dir then Library.rescan_dirs lib mode [|dir|]
+      )
     )
   );
 
   (* Browse modes *)
-  let have_dir = lib.current <> None in
-  let default =
-    if Array.length entries > 0 then entries.(0) else
-    Data.make_dir "" None 0 (Library.make_views ())
-  in
-  let dir = Option.value lib.current ~default in
-  let view = dir.view in
-  let cycle_shown = function
-    | None -> Some `Table
-    | Some `Table -> Some `Grid
-    | Some `Grid -> None
-  in
-
-  let nothing_shown (view : Library.views) =
-    view.artists.shown = None &&
-    view.albums.shown = None &&
-    view.tracks.shown = None
-  in
-
-  let artists = have_dir && view.artists.shown <> None in
-  LibraryUi.Toggle.Artists.label ();
-  LibraryUi.Toggle.Artists.indicator artists;
-  let artists' =
-    LibraryUi.Toggle.Artists.button (if have_dir then Some artists else None) in
-  if have_dir && artists' <> artists then
+  if SectionUi.Toggle.shown then
   (
-    (* Click on Artists button: toggle artist pane *)
-    Library.error lib "";
-    view.artists.shown <- if artists' then Some `Table else None;
-    view.custom <- true;
-    if nothing_shown view then
-      view.artists.shown <- Some `Table;
-    if view.artists.shown = None && Table.has_selection lib.artists then
-    (
-      Table.deselect_all lib.artists;
-      Library.refresh_albums_tracks lib;
-    );
-    Library.save_dir lib dir;
-  );
+    let have_dir = active && sec.current <> None in
+    let default =
+      if Array.length entries > 0 then entries.(0) else
+      Data.make_dir "" None 0
+        (Array.init Library.max_sections (fun _ -> Library.make_views ()))
+    in
+    let dir = Option.value sec.current ~default in
+    let view = dir.view.(sec.index) in
+    let cycle_shown = function
+      | None -> Some `Table
+      | Some `Table -> Some `Grid
+      | Some `Grid -> None
+    in
 
-  let albums = have_dir && view.albums.shown <> None in
-  LibraryUi.Toggle.Albums.label ();
-  LibraryUi.Toggle.Albums.indicator1 (albums && view.albums.shown = Some `Table);
-  LibraryUi.Toggle.Albums.indicator2 (albums && view.albums.shown = Some `Grid);
-  let albums' =
-    LibraryUi.Toggle.Albums.button (if have_dir then Some albums else None) in
-  if have_dir && albums' <> albums then
-  (
-    (* Click on Albums button: toggle artist pane *)
-    Library.error lib "";
-    view.albums.shown <- cycle_shown view.albums.shown;
-    view.custom <- true;
-    if nothing_shown view then
-      view.albums.shown <- Some `Table;
-    if view.albums.shown = None && Table.has_selection lib.albums then
-    (
-      Table.deselect_all lib.albums;
-      Library.refresh_tracks lib;
-    );
-    Library.save_dir lib dir;
-  );
+    let nothing_shown (view : Library.views) =
+      view.artists.shown = None &&
+      view.albums.shown = None &&
+      view.tracks.shown = None
+    in
 
-  let tracks = have_dir && view.tracks.shown <> None in
-  LibraryUi.Toggle.Tracks.label ();
-  LibraryUi.Toggle.Tracks.indicator1 (tracks && view.tracks.shown = Some `Table);
-  LibraryUi.Toggle.Tracks.indicator2 (tracks && view.tracks.shown = Some `Grid);
-  let tracks' =
-    LibraryUi.Toggle.Tracks.button (if have_dir then Some tracks else None) in
-  if have_dir && tracks' <> tracks then
-  (
-    (* Click on Tracks button: toggle artist pane *)
-    Library.error lib "";
-    view.tracks.shown <- cycle_shown view.tracks.shown;
-    view.custom <- true;
-    if nothing_shown view then
-      view.tracks.shown <- Some `Table;
-    if view.tracks.shown = None && Table.has_selection lib.tracks then
+    let artists = have_dir && view.artists.shown <> None in
+    SectionUi.Toggle.Artists.label ();
+    SectionUi.Toggle.Artists.indicator artists;
+    let artists' =
+      SectionUi.Toggle.Artists.button (if have_dir then Some artists else None) in
+    if have_dir && artists' <> artists then
     (
-      Table.deselect_all lib.tracks;
+      (* Click on Artists button: toggle artist pane *)
+      Library.error lib (Some sec) "";
+      view.artists.shown <- if artists' then Some `Table else None;
+      view.custom <- true;
+      if nothing_shown view then
+        view.artists.shown <- Some `Table;
+      if view.artists.shown = None && Table.has_selection sec.artists then
+      (
+        Table.deselect_all sec.artists;
+        Library.refresh_albums_tracks sec;
+      );
+      Library.save_dir sec dir;
     );
-    Library.save_dir lib dir;
+
+    let albums = have_dir && view.albums.shown <> None in
+    SectionUi.Toggle.Albums.label ();
+    SectionUi.Toggle.Albums.indicator1 (albums && view.albums.shown = Some `Table);
+    SectionUi.Toggle.Albums.indicator2 (albums && view.albums.shown = Some `Grid);
+    let albums' =
+      SectionUi.Toggle.Albums.button (if have_dir then Some albums else None) in
+    if have_dir && albums' <> albums then
+    (
+      (* Click on Albums button: toggle artist pane *)
+      Library.error lib (Some sec) "";
+      view.albums.shown <- cycle_shown view.albums.shown;
+      view.custom <- true;
+      if nothing_shown view then
+        view.albums.shown <- Some `Table;
+      if view.albums.shown = None && Table.has_selection sec.albums then
+      (
+        Table.deselect_all sec.albums;
+        Library.refresh_tracks sec;
+      );
+      Library.save_dir sec dir;
+    );
+
+    let tracks = have_dir && view.tracks.shown <> None in
+    SectionUi.Toggle.Tracks.label ();
+    SectionUi.Toggle.Tracks.indicator1 (tracks && view.tracks.shown = Some `Table);
+    SectionUi.Toggle.Tracks.indicator2 (tracks && view.tracks.shown = Some `Grid);
+    let tracks' =
+      SectionUi.Toggle.Tracks.button (if have_dir then Some tracks else None) in
+    if have_dir && tracks' <> tracks then
+    (
+      (* Click on Tracks button: toggle artist pane *)
+      Library.error lib (Some sec) "";
+      view.tracks.shown <- cycle_shown view.tracks.shown;
+      view.custom <- true;
+      if nothing_shown view then
+        view.tracks.shown <- Some `Table;
+      if view.tracks.shown = None && Table.has_selection sec.tracks then
+      (
+        Table.deselect_all sec.tracks;
+      );
+      Library.save_dir sec dir;
+    )
   );
 
   (* Search *)
-  LibraryUi.Search.label ();
+  if SectionUi.Search.shown then
+  (
+    SectionUi.Search.label ();
 
-  if LibraryUi.Search.key () then
-  (
-    (* Search button pressed: focus search *)
-    Library.error lib "";
-    Library.focus_search lib;
-  )
-  else if LibraryUi.Search.button () then
-  (
-    (* Click on Search label: clear and focus search *)
-    Library.error lib "";
-    Library.clear_search lib;
-    State.focus_edit st lib.search;
-  );
+    if SectionUi.Search.key () then
+    (
+      (* Search button pressed: focus search *)
+      Library.error lib (Some sec)"";
+      Library.focus_search sec;
+    )
+    else if SectionUi.Search.button () then
+    (
+      (* Click on Search label: clear and focus search *)
+      Library.error lib (Some sec) "";
+      Library.clear_search sec;
+      State.focus_edit st sec.search;
+    );
 
-  let search = lib.search.text in
-  let erroneous = search <> "" && lib.query = Some Query.empty_query in
-  let c = Ui.(if erroneous then error_color else text_color) geo.ui in
-  let _ = LibraryUi.Search.edit c lib.search in
-  if lib.search.focus then
-  (
-    (* Have or gained focus: make sure it's consistent *)
-    State.focus_edit st lib.search;
-  );
-  if lib.search.text <> search then
-  (
-    (* Changed search text: update search in dir *)
-    Library.error lib "";
-    Library.refresh_search lib;
-  );
+    let search = sec.search.text in
+    let erroneous = search <> "" && sec.query = Some Query.empty_query in
+    let c = Ui.(if erroneous then error_color else text_color) geo.ui in
+    let _ = SectionUi.Search.edit c sec.search in
+    if sec.search.focus then
+    (
+      (* Have or gained focus: make sure it's consistent *)
+      State.focus_edit st sec.search;
+    );
+    if sec.search.text <> search then
+    (
+      (* Changed search text: update search in dir *)
+      Library.error lib (Some sec) "";
+      Library.refresh_search sec;
+    );
 
-  if LibraryUi.Search.context () then
-  (
-    Library.error lib "";
-    let rec nub = function
-      | [] -> []
-      | x::xs -> x :: nub (List.filter ((<>) x) xs)
-    in
-    let c = Ui.text_color geo.ui in
-    let history = Edit.history lib.search in
-    let history' = nub history in
-    Run_popup.command_menu st ([
-      `Entry (c, "Clear Search", Layout.KeyBind.clear_search,
-        lib.search.text <> ""),
-        (fun () -> Library.clear_search lib; State.focus_edit st lib.search);
-      `Entry (c, "Clear Search History", Layout.KeyBind.clear_history,
-        history <> []),
-        (fun () ->
-          Library.clear_search lib;
-          Edit.clear_history lib.search;
-          State.focus_edit st lib.search;
-        );
-    ] @ (
-      if history = [] then [] else [`Separator, ignore]
-    ) @ List.map (fun s ->
-      `Entry (c, "Search for " ^ s, Layout.KeyBind.na, true),
-        (fun () -> Library.set_search lib s; State.focus_edit st lib.search)
-    ) history' |> Iarray.of_list)
+    if SectionUi.Search.context () then
+    (
+      Library.error lib (Some sec) "";
+      let rec nub = function
+        | [] -> []
+        | x::xs -> x :: nub (List.filter ((<>) x) xs)
+      in
+      let c = Ui.text_color geo.ui in
+      let history = Edit.history sec.search in
+      let history' = nub history in
+      Run_popup.command_menu st ([
+        `Entry (c, "Clear Search", Layout.KeyBind.clear_search,
+          sec.search.text <> ""),
+          (fun () -> Library.clear_search sec; State.focus_edit st sec.search);
+        `Entry (c, "Clear Search History", Layout.KeyBind.clear_history,
+          history <> []),
+          (fun () ->
+            Library.clear_search sec;
+            Edit.clear_history sec.search;
+            State.focus_edit st sec.search;
+          );
+      ] @ (
+        if history = [] then [] else [`Separator, ignore]
+      ) @ List.map (fun s ->
+        `Entry (c, "Search for " ^ s, Layout.KeyBind.na, true),
+          (fun () -> Library.set_search sec s; State.focus_edit st sec.search)
+      ) history' |> Iarray.of_list)
+    )
   )
 
 
@@ -844,11 +865,11 @@ let convert_sorting columns sorting =
   ) sorting
 
 
-let run_view (st : state)
+let run_view (st : state) (sec : section)
     layout
     (tab : _ Table.t) busy_tab dep_tab
-    refresh_is_busy refresh_deps
-    reorder (view : (_, [< Data.any_attr_ex]) Library.view) (views : Library.views)
+    refresh_is_busy refresh_deps reorder
+    (view : (_, [< Data.any_attr_ex]) Library.view) (views : Library.views)
     kind attr_string prim_attr all_attrs row_attr
     path_of text_of color_of
     selected_tracks clicked_tracks
@@ -859,7 +880,7 @@ let run_view (st : state)
 
   let area, table, grid, mouse, _grid_mouse, spinner = layout () in
 
-  let busy = refresh_is_busy lib in
+  let busy = refresh_is_busy sec in
   let tab = if busy then busy_tab else tab in
   let mode = Option.get view.shown in
   let old_selected = tab.selected in
@@ -907,13 +928,13 @@ let run_view (st : state)
 
   | `Select ->
     (* New selection: grab focus, update filter *)
-    Library.error lib "";
+    Library.error lib (Some sec) "";
     State.focus_library st tab;
-    refresh_deps lib;
+    refresh_deps sec;
 
   | `Sort i ->
     (* Click on column header: reorder view accordingly *)
-    Library.error lib "";
+    Library.error lib (Some sec) "";
     let attr = fst view.columns.$(i) in
     let k =
       Bool.to_int (Api.Key.is_modifier_down `Shift) +
@@ -922,59 +943,59 @@ let run_view (st : state)
     in
     view.sorting <- Data.insert_sorting prim_attr attr k 4 view.sorting;
     views.custom <- true;
-    Option.iter (Library.save_dir lib) lib.current;
-    reorder lib;
+    Option.iter (Library.save_dir sec) sec.current;
+    reorder sec;
 
   | `Resize ([|h|] : _ iarray) when mode = `Grid ->
     (* Grid resizing: update grid size *)
-    Library.error lib "";
+    Library.error lib (Some sec) "";
     geo.grid <- h;
 
   | `Resize ws ->
     (* Column resizing: update column widths *)
-    Library.error lib "";
+    Library.error lib (Some sec) "";
     view.columns <-
       Iarray.mapi (fun i (attr, _) -> attr, ws.$(i)) view.columns;
     views.custom <- true;
-    Option.iter (Library.save_dir lib) lib.current;
+    Option.iter (Library.save_dir sec) sec.current;
 
   | `Reorder perm ->
     (* Column reordering: update columns *)
-    Library.error lib "";
+    Library.error lib (Some sec) "";
     view.columns <- Data.permute perm view.columns;
     views.custom <- true;
-    Option.iter (Library.save_dir lib) lib.current;
+    Option.iter (Library.save_dir sec) sec.current;
 
   | `Click loc when Api.Mouse.(is_pressed `Left &&
       (is_double_click `Left || is_triple_click `Left)) ->
     (* Double/triple-click on entry: send tracks to playlist *)
-    Library.error lib "";
+    Library.error lib (Some sec) "";
     Option.iter (fun i ->
       let triple = Api.Mouse.is_triple_click `Left in
       let cmd = Api.Key.is_modifier_down `Command in
       let is_sel = Table.is_selected tab i in
-      let clicked_tracks = if is_sel then [||] else clicked_tracks lib i in
+      let clicked_tracks = if is_sel then [||] else clicked_tracks sec i in
       let run () =
         (* May be asynchronous; pre-compute all but selected_tracks *)
         if not cmd then
-          Run_view.queue_on_playlist st (selected_tracks lib)
+          Run_view.queue_on_playlist st (selected_tracks sec)
             (if triple then `Replace else `Jump)
         else if not triple then
-          let tracks = if is_sel then selected_tracks lib else clicked_tracks in
+          let tracks = if is_sel then selected_tracks sec else clicked_tracks in
           Run_view.queue_on_playlist st tracks `Queue
       in
       let n = Table.num_selected dep_tab in
       let part_sel = n <> 0 && n <> Table.length dep_tab in
       if part_sel then Table.deselect_all dep_tab;  (* deactivate inner filter *)
       if is_filter && (part_sel || cmd) then
-        Library.refresh_tracks lib ~after: run  (* could be slow... *)
+        Library.refresh_tracks sec ~after: run  (* could be slow... *)
       else
         run ()
     ) (fst loc)
 
   | `Click loc ->
     (* Single-click: grab focus, update filter *)
-    Library.error lib "";
+    Library.error lib (Some sec) "";
     if Api.Mouse.is_pressed `Left then
     (
       State.focus_library st tab;
@@ -993,20 +1014,20 @@ let run_view (st : state)
     );
 
     if not (Table.IntSet.equal tab.selected old_selected) then
-      refresh_deps lib;
+      refresh_deps sec;
 
   | `Move delta ->
     (* Cmd-cursor movement: move selection *)
-    Library.error lib "";
+    Library.error lib (Some sec) "";
     if editable then
-      Library.move_selected lib delta;
+      Library.move_selected sec delta;
 
   | `Drag (delta, motion, traj) ->
     (* Drag: adjust cursor *)
     if Api.Key.are_modifiers_down [] then
     (
       (* State.focus_library tab st; *)  (* don't steal after double-click! *)
-      if Table.num_selected tab > 0 && lib.tracks.entries <> [||] then
+      if Table.num_selected tab > 0 && sec.tracks.entries <> [||] then
       (
         let outside =
           match traj with
@@ -1017,7 +1038,7 @@ let run_view (st : state)
         if outside || not editable then
         (
           Run_view.drag_on_playlist st;
-          drag_on_browser st;
+          Run_view.drag_on_library st;
         );
 
         if editable then
@@ -1026,16 +1047,16 @@ let run_view (st : state)
           if motion = `Moving then
           (
             (* Start of drag & drop: remember original configuration *)
-            Table.push_undo lib.tracks;
+            Table.push_undo sec.tracks;
           );
           (match traj with
           | `Outward ->
             (* Leaving area: snap back to original state *)
-            Library.undo lib;
-            Library.save_playlist lib;
+            Library.undo sec;
+            Library.save_playlist sec;
           | `Inward ->
             (* Reentering area: restore updated state *)
-            Library.redo lib
+            Library.redo sec
           | `Inside | `Outside -> ()
           );
 
@@ -1044,14 +1065,14 @@ let run_view (st : state)
           (
             match traj with
             | `Inside | `Inward ->
-              Library.move_selected lib delta;
+              Library.move_selected sec delta;
               (* Erase intermediate new state *)
-              Table.drop_undo lib.tracks;
+              Table.drop_undo sec.tracks;
             | `Outside | `Outward -> ()  (* ignore *)
           );
         )
         else if not outside && delta <> 0 then
-          Run_view.drag_on_tracks_error st
+          Run_view.drag_on_tracks_error st sec
       )
     );
 
@@ -1062,7 +1083,7 @@ let run_view (st : state)
       (
         (* Dropping inside own view: drop aux undo if no change *)
         if editable then
-          Table.clean_undo lib.tracks
+          Table.clean_undo sec.tracks
       )
       else
       (
@@ -1070,12 +1091,12 @@ let run_view (st : state)
 
         (* Dropping outside own view: drop aux redo for new state *)
         if editable then
-          Table.drop_redo lib.tracks;
+          Table.drop_redo sec.tracks;
 
         (* Drag & drop onto playlist or browser: send tracks to playlist *)
-        let tracks = selected_tracks lib in
+        let tracks = selected_tracks sec in
         Run_view.drop_on_playlist st tracks;
-        drop_on_browser st tracks;
+        Run_view.drop_on_library st tracks;
       )
     )
 
@@ -1085,24 +1106,24 @@ let run_view (st : state)
       if Ui.mouse_over geo.ui area then
       (
         (* Aborting inside own view: snap back to original state *)
-        Library.undo lib;
-        Library.save_playlist lib;
+        Library.undo sec;
+        Library.save_playlist sec;
       )
       else
       (
         (* Aborting outside own view: drop aux redo for new state *)
-        Table.drop_redo lib.tracks;
+        Table.drop_redo sec.tracks;
       )
     )
 
   | `Menu (i_opt, j_opt) ->
     (* Right-click on content: context menu *)
-    if lib.current <> None then
+    if sec.current <> None then
     (
-      Library.error lib "";
+      Library.error lib (Some sec) "";
       State.focus_library st tab;
       if not (Table.IntSet.equal tab.selected old_selected) then
-        refresh_deps lib;
+        refresh_deps sec;
       let cell_search =
         match i_opt, j_opt with
         | Some i, Some j ->
@@ -1115,16 +1136,16 @@ let run_view (st : state)
         | _ -> []
       in
       if editable then
-        Run_view.(edit_menu st (make_view st) cell_search row_search i_opt)
+        Run_view.(edit_menu st (make_view st sec) cell_search row_search i_opt)
       else
-        Run_view.(list_menu st (make_view st) cell_search row_search)
+        Run_view.(list_menu st (make_view st sec) cell_search row_search)
     )
 
   | `HeadMenu i_opt ->
     (* Right-click on header: header menu *)
-    if lib.current <> None then
+    if sec.current <> None then
     (
-      Library.error lib "";
+      Library.error lib (Some sec) "";
       State.focus_library st tab;
       let current_attrs = Iarray.to_list (Iarray.map fst view.columns) in
       let unused_attrs = Data.diff_attrs all_attrs current_attrs in
@@ -1133,7 +1154,8 @@ let run_view (st : state)
 *)
       let i = Option.value i_opt ~default: (Iarray.length view.columns) in
       let removable_attrs = if i_opt = None then [] else [fst view.columns.$(i)] in
-      Run_popup.header_menu st tab view kind i removable_attrs unused_attrs None
+      Run_popup.header_menu st (Some sec) tab view kind i
+        removable_attrs unused_attrs None
     )
   );
 
@@ -1165,17 +1187,27 @@ let busy_artists = Table.make 0
 let busy_albums = Table.make 0
 let busy_tracks = Table.make 0
 
-let no_dir = Data.make_dir "" None 0 (Library.make_views_none ())
+let no_dir = ref None
+let no_dir (st : state) =
+  match !no_dir with
+  | Some dir -> dir
+  | None ->
+    let view =
+      Array.init Library.max_sections (fun _ -> Library.make_views_none ()) in
+    let dir = Data.make_dir "" None 0 view in
+    no_dir := Some dir;
+    dir
 
-let run_views (st : state) =
+let run_views (st : state) (sec : section) =
   let lib = st.library in
   let geo = st.geometry in
 
   let (module WindowUi) = Option.get st.layout in
+  let (module SectionUi) = WindowUi.Library.sections.(sec.index) in
 
-  let have_dir = lib.current <> None in
-  let dir = Option.value lib.current ~default: no_dir in
-  let view = dir.view in
+  let have_dir = sec.current <> None in
+  let dir = Option.value sec.current ~default: (no_dir st) in
+  let view = dir.view.(sec.index) in
 
   let show_artists =
     have_dir && view.artists.shown <> None && geo.playlist_shown in
@@ -1183,12 +1215,12 @@ let run_views (st : state) =
     have_dir && view.albums.shown <> None && geo.playlist_shown in
   let show_tracks =
     not have_dir || view.tracks.shown <> None || not geo.playlist_shown in
-  geo.right_shown <- show_artists && show_albums;
-  geo.lower_shown <- show_tracks && (show_artists || show_albums);
+  geo.right_shown.(sec.index) <- show_artists && show_albums;
+  geo.lower_shown.(sec.index) <- show_tracks && (show_artists || show_albums);
 
   (* Adjust dividers*)
-  Geometry.apply_view_geo geo
-    (dir.view.divider_width, dir.view.divider_height);
+  Geometry.apply_view_geo geo sec.index
+    (view.divider_width, view.divider_height);
 
   (* Artists view *)
   if show_artists then
@@ -1208,13 +1240,13 @@ let run_views (st : state) =
         Ui.text_color geo.ui
     in
 
-    run_view st WindowUi.Library.View.Left.view
-      lib.artists busy_artists lib.albums
+    run_view st sec SectionUi.View.Left.view
+      sec.artists busy_artists sec.albums
       Library.refresh_artists_is_busy Library.refresh_albums_tracks
       Library.reorder_artists view.artists view
       Artist Query.artist_attr_ex_string (Some `Artist) Data.artist_attrs `Artist
       (fun _ -> "") (fun _ -> "") color_of
-      (fun lib -> lib.tracks.entries) (fun lib _ -> lib.tracks.entries)
+      (fun lib -> sec.tracks.entries) (fun lib _ -> sec.tracks.entries)
       true false (fun _ -> None) Run_view.artists_view;
   );
 
@@ -1238,31 +1270,32 @@ let run_views (st : state) =
         Ui.text_color geo.ui
     in
 
-    run_view st
-      WindowUi.Library.View.(if geo.right_shown then Right.view else Left.view)
-      lib.albums busy_albums busy_tracks
+    run_view st sec
+      SectionUi.View.(
+        if geo.right_shown.(sec.index) then Right.view else Left.view)
+      sec.albums busy_albums busy_tracks
       Library.refresh_albums_is_busy Library.refresh_tracks
       Library.reorder_albums view.albums view
       Album Query.album_attr_ex_string None Data.album_attrs `AlbumName
       (fun (album : Data.album) -> album.path) text_of color_of
-      (fun lib -> lib.tracks.entries) (fun lib _ -> lib.tracks.entries)
+      (fun lib -> sec.tracks.entries) (fun lib _ -> sec.tracks.entries)
       true false (fun album -> Some (Popup.Album album)) Run_view.albums_view;
 
     (* Divider *)
-    if geo.right_shown then
+    if geo.right_shown.(sec.index) then
     (
       let left_width', _ =
-        WindowUi.Library.View.Divider.right geo.left_width
-          (Geometry.left_min_w geo) (Geometry.left_max_w geo)
+        SectionUi.View.Divider.right geo.left_widths.(sec.index)
+          (Geometry.left_min_w geo) (Geometry.left_max_w geo sec.index)
       in
       (* Possible drag of divider: update pane width *)
-      if left_width' <> geo.left_width then
+      if left_width' <> geo.left_widths.(sec.index) then
       (
-        geo.left_width <- left_width';
-        let abs_width, _ = Geometry.abstract_view_geo geo in
-        dir.view.divider_width <- abs_width;
-        dir.view.custom <- true;
-        Library.save_dir lib dir;
+        geo.left_widths.(sec.index) <- left_width';
+        let abs_width, _ = Geometry.abstract_view_geo geo sec.index in
+        dir.view.(sec.index).divider_width <- abs_width;
+        dir.view.(sec.index).custom <- true;
+        Library.save_dir sec dir;
       )
     );
   );
@@ -1300,39 +1333,40 @@ let run_views (st : state) =
     in
 
     let prim_attr =
-      if Library.current_is_playlist lib
-      || Library.current_is_viewlist lib then `Pos else `FilePath
+      if Library.current_is_playlist sec
+      || Library.current_is_viewlist sec then `Pos else `FilePath
     in
 
-    run_view st
-      WindowUi.Library.View.(if geo.lower_shown then Lower.view else Left.view)
-      lib.tracks busy_tracks busy_tracks
+    run_view st sec
+      SectionUi.View.(
+        if geo.lower_shown.(sec.index) then Lower.view else Left.view)
+      sec.tracks busy_tracks busy_tracks
       Library.refresh_tracks_is_busy ignore
       Library.reorder_tracks view.tracks view
       Track Query.track_attr_ex_string (Some prim_attr) Data.track_attrs `Name
       (fun (track : Data.track) -> track.path) text_of color_of
-      Library.selected (fun lib i -> [|lib.tracks.entries.(i)|])
-      false (Library.current_is_plain_playlist lib)
+      Library.selected (fun sec i -> [|sec.tracks.entries.(i)|])
+      false (Library.current_is_plain_playlist sec)
       (fun track -> Some (Popup.Track track)) Run_view.tracks_view;
 
     (* Playlist file drag & drop *)
-    Run_view.external_drop_on_tracks st;
+    Run_view.external_drop_on_tracks st sec;
 
     (* Divider *)
-    if geo.lower_shown then
+    if geo.lower_shown.(sec.index) then
     (
       let upper_height', _ =
-        WindowUi.Library.View.Divider.lower geo.upper_height
-          (Geometry.upper_min_h geo) (Geometry.upper_max_h geo)
+        SectionUi.View.Divider.lower geo.upper_heights.(sec.index)
+          (Geometry.upper_min_h geo) (Geometry.upper_max_h geo sec.index)
       in
       (* Possible drag of divider: update pane height *)
-      if upper_height' <> geo.upper_height then
+      if upper_height' <> geo.upper_heights.(sec.index) then
       (
-        geo.upper_height <- upper_height';
-        let _, abs_height = Geometry.abstract_view_geo geo in
-        dir.view.divider_height <- abs_height;
-        dir.view.custom <- true;
-        Library.save_dir lib dir;
+        geo.upper_heights.(sec.index) <- upper_height';
+        let _, abs_height = Geometry.abstract_view_geo geo sec.index in
+        dir.view.(sec.index).divider_height <- abs_height;
+        dir.view.(sec.index).custom <- true;
+        Library.save_dir sec dir;
       )
     );
   )
@@ -1396,43 +1430,46 @@ let run_log (st : state) =
 
 (* Info pane *)
 
-let run_browse_info (st : state) =
-  let lib = st.library in
+let run_browse_info (st : state) (sec : section) =
   let geo = st.geometry in
 
   let (module WindowUi) = Option.get st.layout in
-  let module MessageUi = WindowUi.Library.Message in
+  let (module SectionUi) = WindowUi.Library.sections.(sec.index) in
+  let module MessageUi = SectionUi.Message in
 
-  MessageUi.box ();
-  let now = Unix.gettimeofday () in
-  if lib.error <> "" && now -. lib.error_time < 10.0 then
-    MessageUi.text (Ui.error_color geo.ui) `Regular true lib.error
-  else if lib.current <> None then
+  if MessageUi.shown then
   (
-    let tr = Table.length lib.tracks in
-    let al = Table.length lib.albums in
-    let ar = Table.length lib.artists in
-    let trs = Table.num_selected lib.tracks in
-    let als = Table.num_selected lib.albums in
-    let ars = Table.num_selected lib.artists in
-    let sel n = if n = 0 then "" else string_of_int n ^ "/" in
-    let plu n = if n = 1 then "" else "s" in
+    MessageUi.box ();
+    let now = Unix.gettimeofday () in
+    if sec.error <> "" && now -. sec.error_time < 10.0 then
+      MessageUi.text (Ui.error_color geo.ui) `Regular true sec.error
+    else if sec.current <> None then
+    (
+      let tr = Table.length sec.tracks in
+      let al = Table.length sec.albums in
+      let ar = Table.length sec.artists in
+      let trs = Table.num_selected sec.tracks in
+      let als = Table.num_selected sec.albums in
+      let ars = Table.num_selected sec.artists in
+      let sel n = if n = 0 then "" else string_of_int n ^ "/" in
+      let plu n = if n = 1 then "" else "s" in
 (*
-    let count name m n shown =
-      if shown then Some (fmt "%s%d %s%s" (sel m) n name (plu n)) else None in
-    let counts =
-      [ count "artist" ars ar artists;
-        count "album" als al albums;
-        count "track" trs tr tracks;
-      ]
-    in
-    MessageUi.text (Ui.text_color geo.ui) `Regular true
-      (String.concat ", " (List.filter_map Fun.id counts))
+      let count name m n shown =
+        if shown then Some (fmt "%s%d %s%s" (sel m) n name (plu n)) else None in
+      let counts =
+        [ count "artist" ars ar artists;
+          count "album" als al albums;
+          count "track" trs tr tracks;
+        ]
+      in
+      MessageUi.text (Ui.text_color geo.ui) `Regular true
+        (String.concat ", " (List.filter_map Fun.id counts))
 *)
-    let count name m n = fmt "%s%d %s%s" (sel m) n name (plu n) in
-    let counts = String.concat ", "
-      [count "artist" ars ar; count "album" als al; count "track" trs tr] in
-    MessageUi.text (Ui.text_color geo.ui) `Regular true counts
+      let count name m n = fmt "%s%d %s%s" (sel m) n name (plu n) in
+      let counts = String.concat ", "
+        [count "artist" ars ar; count "album" als al; count "track" trs tr] in
+      MessageUi.text (Ui.text_color geo.ui) `Regular true counts
+    )
   )
 
 
@@ -1442,7 +1479,8 @@ let run_log_info (st : state) =
   let log = Option.get lib.log in
 
   let (module WindowUi) = Option.get st.layout in
-  let module MessageUi = WindowUi.Library.Message in
+  let (module SectionUi) = WindowUi.Library.sections.(geo.library_split - 1) in
+  let module MessageUi = SectionUi.Message in
 
   MessageUi.box ();
   MessageUi.text (Ui.text_color geo.ui) `Regular true log.info
@@ -1450,76 +1488,81 @@ let run_log_info (st : state) =
 
 (* Buttons *)
 
-let run_browse_buttons (st : state) =
+let run_browse_buttons (st : state) (sec : section) =
   let lib = st.library in
 
   let (module WindowUi) = Option.get st.layout in
-  let module EditUi = WindowUi.Library.Edit in
+  let (module SectionUi) = WindowUi.Library.sections.(sec.index) in
+  let module EditUi = SectionUi.Edit in
 
-  let active_if avail = if avail st then Some false else None in
+  if EditUi.shown then
+  (
+    let active_if avail = if avail st sec then Some false else None in
 (*
-  let active_if2 avail1 avail2 =
-    if avail1 st || avail2 st then Some false else None in
+    let active_if2 avail1 avail2 =
+      if avail1 st || avail2 st then Some false else None in
 *)
 
-  if EditUi.insert (active_if insert_avail) then
-  (
-    (* Click on Insert (Add) button: add directory or playlist *)
-    insert st
-  );
+    if EditUi.insert (active_if insert_avail) then
+    (
+      (* Click on Insert (Add) button: add directory or playlist *)
+      insert st sec
+    );
 
 (*
-  if EditUi.remove (active_if2 remove_avail remove_list_avail) then
+    if EditUi.remove (active_if2 remove_avail remove_list_avail) then
 *)
-  if (remove_avail st || remove_list_avail st)
-  && EditUi.(del lib.browser.focus || del_alt lib.browser.focus) then
-  (
-    (* Click on Remove (Del) button: remove directory or playlist *)
-    let dir = Option.get (lib.current) in
-    if Data.is_dir dir then
-      remove st
-    else if Data.is_playlist dir || Data.is_viewlist dir then
-      remove_list st
-  );
+    if (remove_avail st sec || remove_list_avail st sec)
+    && EditUi.(del sec.browser.focus || del_alt sec.browser.focus) then
+    (
+      (* Click on Remove (Del) button: remove directory or playlist *)
+      let dir = Option.get (sec.current) in
+      if Data.is_dir dir then
+        remove st sec
+      else if Data.is_playlist dir || Data.is_viewlist dir then
+        remove_list st sec
+    );
 
-  if EditUi.create (active_if create_playlist_avail) then
-  (
-    (* Click on Create (New) button: create new playlist *)
-    create_playlist st
-  );
+    if EditUi.create (active_if create_playlist_avail) then
+    (
+      (* Click on Create (New) button: create new playlist *)
+      create_playlist st sec
+    );
 
-  if EditUi.view (active_if create_viewlist_avail) then
-  (
-    (* Click on View button: create new viewlist *)
-    create_viewlist st
-  );
+    if EditUi.view (active_if create_viewlist_avail) then
+    (
+      (* Click on View button: create new viewlist *)
+      create_viewlist st sec
+    );
 
-  if EditUi.rescan (active_if rescan_one_avail) then
-  (
-    (* Click on Rescan (Scan) button: rescan directory, view, or files *)
-    Option.iter (fun (dir : dir) ->
-      if dir.view.tracks.shown <> None && Table.has_selection lib.tracks then
-        Library.rescan_tracks lib `Thorough (Library.selected lib)
-      else if
-        dir.view.albums.shown <> None && Table.has_selection lib.artists ||
-        dir.view.artists.shown <> None && Table.has_selection lib.albums ||
-        lib.search.text <> ""
-      then
-        Library.rescan_tracks lib `Thorough lib.tracks.entries
-      else
-        Library.rescan_dirs lib `Thorough [|dir|]
-    ) lib.current
-  );
+    if EditUi.rescan (active_if rescan_one_avail) then
+    (
+      (* Click on Rescan (Scan) button: rescan directory, view, or files *)
+      Option.iter (fun (dir : dir) ->
+        let view = dir.view.(sec.index) in
+        if view.tracks.shown <> None && Table.has_selection sec.tracks then
+          Library.rescan_tracks lib `Thorough (Library.selected sec)
+        else if
+          view.albums.shown <> None && Table.has_selection sec.artists ||
+          view.artists.shown <> None && Table.has_selection sec.albums ||
+          sec.search.text <> ""
+        then
+          Library.rescan_tracks lib `Thorough sec.tracks.entries
+        else
+          Library.rescan_dirs lib `Thorough [|dir|]
+      ) sec.current
+    );
 
-  let view =
-    if st.playlist.table.focus
-    then Run_view.playlist_view st
-    else Run_view.tracks_view st
-  in
-  if EditUi.tag (active_if (Fun.flip Run_view.tag_avail view)) then
-  (
-    (* Click on Tag button: execute tagging program *)
-    Run_view.tag_button st view;
+    let view =
+      if st.playlist.table.focus
+      then Run_view.playlist_view st
+      else Run_view.tracks_view st sec
+    in
+    if EditUi.tag (active_if (fun st _sec -> Run_view.tag_avail st view)) then
+    (
+      (* Click on Tag button: execute tagging program *)
+      Run_view.tag_button st view;
+    )
   )
 
 
@@ -1548,51 +1591,107 @@ let run (st : state) =
   let win = Ui.window geo.ui in
 
   let (module WindowUi) = Option.get st.layout in
-  let module LibraryUi = WindowUi.Library in
 
   (* Update after possible window resize *)
   geo.browser_width <-
     clamp (Geometry.browser_min_w geo) (Geometry.browser_max_w geo) geo.browser_width;
-  geo.left_width <-
-    clamp (Geometry.left_min_w geo) (Geometry.left_max_w geo) geo.left_width;
-  geo.upper_height <-
-    clamp (Geometry.upper_min_h geo) (Geometry.upper_max_h geo) geo.upper_height;
 
   (* Background rescanning *)
   Library.refresh_after_rescan lib;
 
-  run_browser st;
-  if lib.log = None then
-  (
-    run_browse_info st;
-    run_browse_buttons st;
-    run_views st;
-  )
-  else
+  (* Pane divider *)
+  let split = geo.library_split in
+  let browser_widths' = Array.make (2 * split - 1) geo.browser_width in
+  Array.iter (fun (sec : section) ->
+    if sec.index < geo.library_split then
+    (
+      let (module SectionUi) = WindowUi.Library.sections.(sec.index) in
+
+      (* Possible drag of divider: update pane width *)
+      let browser_width', _ =
+        SectionUi.Browser.divider geo.browser_width
+          (Geometry.browser_min_w geo) (Geometry.browser_max_w geo)
+      in
+      browser_widths'.(sec.index) <- browser_width';
+    )
+  ) lib.sections;
+
+  (* Sections *)
+  iter_visible_sections st (fun sec ->
+    let (module SectionUi) = WindowUi.Library.sections.(sec.index) in
+
+    (* Update after possible window or pane resize *)
+    geo.left_widths.(sec.index) <-
+      clamp (Geometry.left_min_w geo) (Geometry.left_max_w geo sec.index)
+        geo.left_widths.(sec.index);
+    geo.upper_heights.(sec.index) <-
+      clamp (Geometry.upper_min_h geo) (Geometry.upper_max_h geo sec.index)
+        geo.upper_heights.(sec.index);
+
+    (* Section divider *)
+    if sec.index <> geo.library_split - 1 then
+    (
+      let (module DividerUi) = WindowUi.Library.dividers.(sec.index) in
+
+      let height = geo.section_heights.(sec.index) in
+      let min, max =
+        Geometry.(section_min_w geo, section_max_w geo sec.index) in
+      let height1', _ = DividerUi.left height min max in
+      let height2', _ = DividerUi.right height min max in
+      let (browser_width', height3'), _ =
+        DividerUi.mid (geo.browser_width, height)
+          (Geometry.browser_min_w geo, min) (Geometry.browser_max_w geo, max)
+          (-1, -1) (-1, -1)
+      in
+      DividerUi.bar ();
+
+let fr = Api.Draw.frame (Ui.window geo.ui) in
+if height1' <> height then Printf.eprintf "(frame %d) %d.height1 %d->%d(%d,%d)\n%!" fr sec.index height height1' min max;
+if height2' <> height then Printf.eprintf "(frame %d) %d.height2 %d->%d(%d,%d)\n%!" fr sec.index height height2' min max;
+if height3' <> height then Printf.eprintf "(frame %d) %d.height3 %d->%d(%d,%d)\n%!" fr sec.index height height3' min max;
+      let height' =
+        if height1' <> height then height1' else
+        if height2' <> height then height2' else
+        if height3' <> height then height3' else height
+      in
+      browser_widths'.(split + sec.index) <- browser_width';
+      geo.section_heights.(sec.index) <- height';
+    );
+
+    (* Actual UI *)
+    run_browser st sec;
+
+    if sec.index < view_sections st then
+    (
+      run_browse_info st sec;
+      run_browse_buttons st sec;
+      run_views st sec;
+
+      (* Keys *)
+      let focus = sec.tracks.entries <> [||] &&
+        (sec.browser.focus || sec.artists.focus || sec.albums.focus) in
+
+      if SectionUi.Edit.copy focus then
+      (
+        (* Press of Copy key: write selected tracks to clipboard *)
+        let s = Track.to_m3u sec.tracks.entries in
+        Api.Clipboard.write win s;
+      );
+    );
+  );
+
+  (* Log *)
+
+  if lib.log <> None then
   (
     run_log st;
     run_log_info st;
     run_log_buttons st;
   );
 
-  (* Keys *)
+  let width = geo.browser_width in
+  Array.iter (fun w ->
+    if w <> width then geo.browser_width <- w
+  ) browser_widths';
 
-  let focus = lib.tracks.entries <> [||] &&
-    (lib.browser.focus || lib.artists.focus || lib.albums.focus) in
-
-  if LibraryUi.Edit.copy focus then
-  (
-    (* Press of Copy key: write selected tracks to clipboard *)
-    let s = Track.to_m3u lib.tracks.entries in
-    Api.Clipboard.write win s;
-  );
-
-  (* Pane divider *)
-
-  (* Possible drag of divider: update pane width *)
-  let browser_width', _ =
-    LibraryUi.Browser.divider geo.browser_width
-      (Geometry.browser_min_w geo) (Geometry.browser_max_w geo)
-  in
-  geo.browser_width <- browser_width';
   Geometry.clamp_geo geo

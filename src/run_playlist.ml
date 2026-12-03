@@ -159,8 +159,7 @@ let run (st : state) =
     Playlist.jump pl i;
     Control.switch st.control tab.entries.(i);
     Control.play st.control;
-    Table.dirty st.library.tracks;  (* redraw for current track *)
-    Table.dirty st.library.browser;
+    Library.dirty_all st.library;  (* redraw for current track *)
 
   | `Click loc ->
     (* Single-click: grab focus *)
@@ -192,11 +191,7 @@ let run (st : state) =
           | `Outward | `Outside -> true
         in
         if motion <> `Unmoved then Run_view.set_drop_cursor st outside;
-        if outside then
-        (
-          Run_view.drag_on_tracks st;
-          Run_library.drag_on_browser st;
-        )
+        if outside then Run_view.drag_on_library st;
       );
 
       (* Invariant:
@@ -247,8 +242,7 @@ let run (st : state) =
         Table.drop_redo pl.table;
 
         let tracks = Playlist.selected pl in
-        Run_view.drop_on_tracks st tracks;
-        Run_library.drop_on_browser st tracks;
+        Run_view.drop_on_library st tracks;
       )
     );
 
@@ -295,7 +289,8 @@ let run (st : state) =
       let attr = fst pl.view.columns.$(i) in
       if attr = `Pos || attr = `Name then [] else [attr]
     in
-    Run_popup.header_menu st pl.table pl.view Track i removable_attrs unused_attrs
+    Run_popup.header_menu st None pl.table pl.view Track i
+      removable_attrs unused_attrs
       (Some (fun () -> geo.playlist_headers <- false))
   );
 

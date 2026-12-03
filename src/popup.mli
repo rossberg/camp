@@ -17,6 +17,7 @@ type zoom =
 
 type custom =
 {
+  section : int option;
   name : Edit.t;
   expr : Edit.t;
   valid : string -> bool;
@@ -38,7 +39,7 @@ val make : unit -> t
 val clear : t -> unit
 val set_menu : t -> Ui.menu_entry iarray -> (int -> unit) -> unit
 val set_zoom : t -> zoom -> unit
-val set_custom : t -> string -> string ->
+val set_custom : t -> int option -> string -> string ->
   (string -> bool) -> (string -> string -> unit) -> unit
 
 val fullscreen : t -> bool -> unit

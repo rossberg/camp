@@ -267,7 +267,7 @@ struct
       let total_h = iw + 1 + h + sy 2 + lh
       let ix = x + (w - iw)/2 + sy 1
 
-      module Mk (X : sig val i : int val label : string val key : KeyBind.t end) =
+      module Make (X : sig val i : int val label : string val key : KeyBind.t end) =
       struct
         open X
 
@@ -281,9 +281,9 @@ struct
       end
 
       module Playlist =
-        Mk (struct let i = 0 let label = "PLAYLIST" let key = KeyBind.pl end)
+        Make (struct let i = 0 let label = "PLAYLIST" let key = KeyBind.pl end)
       module Library =
-        Mk (struct let i = 1 let label = "LIBRARY" let key = KeyBind.lib end)
+        Make (struct let i = 1 let label = "LIBRARY" let key = KeyBind.lib end)
 
       module Key =
       struct
@@ -328,7 +328,7 @@ struct
       let h = sy 12
       let y = Nav.y + iw + (Nav.h - iw - h - lh) / 2
 
-      module Mk (X : sig val i : int val label : string val key : KeyBind.t end) =
+      module Make (X : sig val i : int val label : string val key : KeyBind.t end) =
       struct
         open X
 
@@ -352,11 +352,11 @@ struct
       end
 
       module Shuffle =
-        Mk (struct let i = 2 let label = "SHUFFLE" let key = KeyBind.shuffle end)
+        Make (struct let i = 2 let label = "SHUFFLE" let key = KeyBind.shuffle end)
       module Repeat =
-        Mk (struct let i = 1 let label = "REPEAT" let key = KeyBind.repeat end)
+        Make (struct let i = 1 let label = "REPEAT" let key = KeyBind.repeat end)
       module Loop =
-        Mk (struct let i = 0 let label = "LOOP" let key = KeyBind.loop end)
+        Make (struct let i = 0 let label = "LOOP" let key = KeyBind.loop end)
     end
 
     (* Display box *)
@@ -670,233 +670,351 @@ struct
 
   module Library =
   struct
-    (* Browser Pane *)
-
-    let p = Ui.pane g.ui "brow" (library_x g, library_y g, g.browser_width, -1)
-
-    let lh = label_h g
-    let iw = indicator_w g
-
-    (* Scan button *)
-    module Scan =
+    module MakeSection (X : sig val i : int end) =
     struct
-      let w = sx 32
-      let y = margin
-      let iw' = iw * 12 / 7
+      let owner = idxowner "lib" X.i
 
-      let area = (p, margin + (w - iw')/2, y + label_h g + 2, iw', iw')
-      let indicator = Ui.indicator g.ui `Yellow area
-      let button () = Ui.mouse g.ui "scan_but" area `Left
-      let label () = Ui.label g.ui (p, margin, y, w, lh) `Center "SCANNING"
-    end
+      (* Browser Pane *)
+      let p = Ui.pane g.ui (subowner owner "brow")
+        (section_x g X.i, section_y g X.i, g.browser_width, section_h g X.i)
 
-    (* View button *)
-    module Toggle =
-    struct
-      let w = sx 25
-      let h = sy 12
-      let y = margin + iw + 1
+      let lh = label_h g
+      let iw = indicator_w g
 
-      module Mk (X : sig val i : int val label : string val key : KeyBind.t end) =
+      (* Scan button *)
+      module Scan =
       struct
-        open X
+        let shown = (X.i = 0)
+        let w = sx 32
+        let y = margin
+        let iw' = iw * 12 / 7
 
-        let x = - margin - w - i * (w + sx 12) - sx 2
-        let ix = function
-          | `Center -> x + (w - iw)/2 + 1
-          | `Left -> x + (w - 2 * iw - sep) / 2
-          | `Right -> x + w - (w - 2 * iw - sep) / 2 - iw
+        let area = (p, margin + (w - iw')/2, y + label_h g + 2, iw', iw')
+        let indicator = Ui.indicator g.ui `Yellow area
+        let button () = Ui.mouse g.ui (subowner owner "scan_but") area `Left
+        let label () = Ui.label g.ui (p, margin, y, w, lh) `Center "SCANNING"
+      end
 
-        let mk_indicator al =
-          Ui.indicator g.ui `Green (p, ix al, y - iw - sx 1, iw, iw)
+      (* View button *)
+      module Toggle =
+      struct
+        let shown = (X.i = 0)
+        let w = sx 25
+        let h = sy 12
+        let y = margin + iw + 1
 
-        let indicator = mk_indicator `Center
-        let indicator1 = mk_indicator `Left
-        let indicator2 = mk_indicator `Right
+        module Make (X : sig val i : int val label : string val key : KeyBind.t end) =
+        struct
+          open X
 
-        let button =
-          Ui.button g.ui (idxowner "view_but" i) (p, x, y, w, h) key false
+          let x = - margin - w - i * (w + sx 12) - sx 2
+          let ix = function
+            | `Center -> x + (w - iw)/2 + 1
+            | `Left -> x + (w - 2 * iw - sep) / 2
+            | `Right -> x + w - (w - 2 * iw - sep) / 2 - iw
+
+          let mk_indicator al =
+            Ui.indicator g.ui `Green (p, ix al, y - iw - sx 1, iw, iw)
+
+          let indicator = mk_indicator `Center
+          let indicator1 = mk_indicator `Left
+          let indicator2 = mk_indicator `Right
+
+          let button =
+            Ui.button g.ui (idxowner (subowner owner "view_but") i) (p, x, y, w, h) key false
+          let label () =
+            Ui.label g.ui (p, x - sx 4, y + h + sx 1, w + sx 8, lh) `Center label
+        end
+
+        module Artists =
+          Make (struct let i = 2 let label = "ARTISTS" let key = KeyBind.artists end)
+        module Albums =
+          Make (struct let i = 1 let label = "ALBUMS" let key = KeyBind.albums end)
+        module Tracks =
+          Make (struct let i = 0 let label = "TRACKS" let key = KeyBind.tracks end)
+      end
+
+      (* Search *)
+      module Search =
+      struct
+        let shown = true
+        let lw = smin 30
+        let x = margin + lw + sx 3
+        let y = margin + (if Scan.shown || Toggle.shown then margin + iw + Toggle.h + lh else 0)
+
         let label () =
-          Ui.label g.ui (p, x - sx 4, y + h + sx 1, w + sx 8, lh) `Center label
+          Ui.label g.ui (p, margin, y + (line - lh + sy 1)/2, lw, lh) `Left "SEARCH"
+        let button () =
+          Ui.mouse g.ui (subowner owner "search_but") (p, margin, y, lw, line) `Left
+        let edit =
+          Ui.rich_edit_text g.ui (subowner owner "search_edit")
+            (p, x, y, -div, line) rich_edit_text_style true
+
+        let key = key KeyBind.search
+        let context () =
+          Ui.mouse g.ui (subowner owner "search_ctx") (p, x, y, -div, line) `Right
       end
 
-      module Artists =
-        Mk (struct let i = 2 let label = "ARTISTS" let key = KeyBind.artists end)
-      module Albums =
-        Mk (struct let i = 1 let label = "ALBUMS" let key = KeyBind.albums end)
-      module Tracks =
-        Mk (struct let i = 0 let label = "TRACKS" let key = KeyBind.tracks end)
+      (* Buttons *)
+      module Edit =
+      struct
+        let shown = (X.i = g.library_split - 1)
+        let w = edit_w g
+        let h = edit_h g
+
+        let button i j label key =
+          Ui.labeled_button g.ui (idxowner (subowner owner "edit_but") j)
+            (p, margin + i * sx 5 + j * w, -h, w, h) (button_label_h g)
+            (Ui.inactive_color g.ui) (`Text label) key true
+
+        let insert = button 0 0 "ADD" KeyBind.add_dir
+        (*let remove = button 0 1 "DEL" KeyBind.deldir*)
+        let create = button 0 1 "NEW" KeyBind.new_dir
+        let view = button 0 2 "VIEW" KeyBind.view_dir
+        let tag = button 1 3 "TAG" KeyBind.tag
+        let rescan = button 1 4 "SCAN" KeyBind.scan_dir
+
+        let del = focus_key KeyBind.del
+        let del_alt = focus_key KeyBind.del2
+        let copy = focus_key KeyBind.copy
+      end
+
+      (* Message Pane *)
+      module Message =
+      struct
+        let shown = (X.i = g.library_split - 1)
+        let x = section_x g X.i + g.browser_width
+        let y = section_y g X.i + section_h g X.i - bottom
+        let w = extension_w g - g.browser_width
+        let h = bottom
+        let p = Ui.pane g.ui (subowner owner "msg") (x, y, w, h)
+
+        let mw = -2 * edit_w g (* = Copy.x 0 0 *) - sx 4
+        let box () = Ui.box g.ui (p, 0, footer, mw, line) `Black
+        let text =
+          Ui.color_text g.ui (p, sx 2, footer + padh, mw - sx 4, text) `Left
+      end
+
+      (* Copy Buttons *)
+      module Copy =
+      struct
+        let shown = Message.shown
+        let p = Message.p
+
+        module Button =
+        struct
+          let w = edit_w g
+          let h = edit_h g
+          let x i j = - i * sx 5 - (2 - j) * w
+          let area i j = (p, x i j, -h, w, h)
+
+          let subowner = subowner owner "copy_but"
+          let button i j label key =
+            Ui.labeled_button g.ui (idxowner subowner j) (area i j)
+              (button_label_h g) (Ui.inactive_color g.ui) (`Text label) key true
+          let shift_button i j key =
+            Ui.invisible_button g.ui (idxowner subowner j) (area i j)
+              [`Shift] key
+
+          let append_left = button 0 0 "<" KeyBind.append_left
+          let append_right = button 0 1 ">" KeyBind.append_right
+          let replace_left = shift_button 0 0 KeyBind.replace_left
+          let replace_right = shift_button 0 1 KeyBind.replace_right
+
+          let append_lib, replace_lib, append_pl, replace_pl =
+            if g.extension_side = `Left then
+              append_left, replace_left, append_right, replace_right
+            else
+              append_right, replace_right, append_left, replace_left
+        end
+
+        module KeyBind =
+        struct
+          let append_lib, replace_lib, append_pl, replace_pl =
+            if g.extension_side = `Left then
+              KeyBind.(append_left, replace_left, append_right, replace_right)
+            else
+              KeyBind.(append_right, replace_right, append_left, replace_left)
+        end
+      end
+
+      (* Browser *)
+      module Browser =
+      struct
+        let bottom =
+          (if Edit.shown || Message.shown then bottom else 0) +
+          (if X.i = g.library_split - 1 then 0 else div)
+        let y = Search.y + (if Search.shown then line + margin else 0)
+        let h = - max 1 bottom
+
+        let style = rich_table_style 0 false
+        let area = (p, margin, y, -div, h)
+
+        let table args = Ui.browser g.ui (subowner owner "br") area style args
+        let mouse args = Ui.rich_table_mouse g.ui area style args
+        let drag args = Ui.rich_table_drag g.ui area style args
+        let error_box () = Ui.box g.ui area (Ui.error_color g.ui)
+
+        module Key =
+        struct
+          let fold = focus_key KeyBind.fold_dir
+          let rename b =
+            focus_key KeyBind.name_dir b || focus_key KeyBind.name_dir2 b
+        end
+
+        module Rename =
+        struct
+          let area args = Ui.browser_entry_text_area g.ui area style args
+          let box area = Ui.box g.ui area `Black
+          let edit area pad =
+            Ui.rich_edit_text g.ui (subowner owner "name_edit")
+              area rich_edit_text_style true
+        end
+
+        (* Divider *)
+        let divider =
+          Ui.divider g.ui (subowner owner "br_div")
+            (p, -div, margin, div, -bottom) `Horizontal
+      end
+
+      (* View Panes *)
+      module View =
+      struct
+        let secw = extension_w g - g.browser_width  (* never is 0 *)
+        let sech = g.section_heights.(X.i)
+        let bottom = Browser.bottom
+
+        let style = rich_table_style 1 true
+        let grid_style = grid_table_style true
+
+        let make_mouse area =
+          let mouse = Ui.rich_table_mouse g.ui area style in
+          let grid_mouse = Ui.grid_table_mouse g.ui area grid_style in
+          mouse, grid_mouse
+
+        let make_drag area =
+          let drag = Ui.rich_table_drag g.ui area style `Above in
+          let grid_drag = Ui.grid_table_drag g.ui area grid_style `Left in
+          drag, grid_drag
+
+        let make_view owner area (spin_off_x, spin_off_y) =
+          let table = Ui.rich_table g.ui (subowner owner "tbl") area style in
+          let grid = Ui.grid_table g.ui (subowner owner "grid") area grid_style in
+          let mouse, grid_mouse = make_mouse area in
+          let p, _, _, _, _ = area in
+          let spin_x = spin_off_x + sx 4 + padw in
+          let spin_y = margin + line + spin_off_y + sy 4 + padh in
+          let spin_w = - scrollbar_w g - gutter in
+          let spin =
+            Ui.text g.ui (p, spin_x, spin_y, spin_w, text) `Left `Regular true in
+          area, table, grid, mouse, grid_mouse, spin
+
+        (* Upper left view *)
+        module Left =
+        struct
+          let owner = subowner owner "lft"
+          let x = section_x g X.i + g.browser_width
+          let y = section_y g X.i
+          let w = if g.right_shown.(X.i) then g.left_widths.(X.i) else secw
+          let h = if g.lower_shown.(X.i) then g.upper_heights.(X.i) else sech - bottom
+          let p = Ui.pane g.ui owner (x, y, w, h)
+          let area = (p, 0, margin, -1, -1)
+
+          let view () = make_view owner area (0, 0)
+          let mouse () = make_mouse area
+          let drag () = make_drag area
+        end
+
+        (* Upper right view (optional) *)
+        module Right =
+        struct
+          let owner = subowner owner "rgt"
+          let x = Left.x + g.left_widths.(X.i)
+          let y = Left.y
+          let w = secw - g.left_widths.(X.i)
+          let h = Left.h
+          let p = Ui.pane g.ui owner (x, y, w, h)
+          let area = (p, div, margin, -1, -1)
+
+          let view () = make_view owner area (div, 0)
+          let mouse () = make_mouse area
+          let drag () = make_drag area
+        end
+
+        (* Lower view (optional) *)
+        module Lower =
+        struct
+          let owner = subowner owner "low"
+          let x = Left.x
+          let y = Left.y + g.upper_heights.(X.i)
+          let w = secw
+          let h = sech - Left.h - bottom
+          let p = Ui.pane g.ui owner (x, y, w, h)
+          let area = (p, 0, div, -1, -1)
+
+          let view () = make_view owner area (0, div)
+          let mouse () = make_mouse area
+          let drag () = make_drag area
+        end
+
+        (* Dividers *)
+        module Divider =
+        struct
+          let right =
+            Ui.divider g.ui (subowner owner "rgt_div") (Right.p, 0, 0, div, -1) `Horizontal
+          let lower =
+            Ui.divider g.ui (subowner owner "low_div") (Lower.p, 0, 0, -1, div) `Vertical
+        end
+      end
     end
 
-    (* Search *)
-    module Search =
+    module type Section = module type of MakeSection (struct let i = 0 end)
+
+    let sections =
+      Array.init g.library_split
+        (fun i -> (module MakeSection (struct let i = i end) : Section))
+
+
+    (* Dividers *)
+
+    module MakeDivider (X : sig val i : int end) =
     struct
-      let lw = smin 30
-      let x = margin + lw + sx 3
-      let y = 2 * margin + iw + Toggle.h + lh
+      let owner = idxowner "sec_div" X.i
+      let px, py, pw, ph = section_x g X.i, section_y g X.i - div, section_w g X.i, 2*div
+      let p = Ui.pane g.ui owner (px, py, pw, ph)
 
-      let label () =
-        Ui.label g.ui (p, margin, y + (line - lh + sy 1)/2, lw, lh) `Left "SEARCH"
-      let button () = Ui.mouse g.ui "search_but" (p, margin, y, lw, line) `Left
-      let edit =
-        Ui.rich_edit_text g.ui "search_edit"
-          (p, x, y, -div, line) rich_edit_text_style true
+      let left =
+        Ui.divider g.ui (subowner owner "lft")
+          (p, margin, 0, g.browser_width - margin, -1) `Vertical
+      let mid =
+        Ui.divider2 g.ui (subowner owner "mid")
+          (p, g.browser_width, 0, div, -1) `NW_SE
+      let right =
+        Ui.divider g.ui (subowner owner "rgt")
+          (p, g.browser_width + div, 0, -1, -1) `Vertical
 
-      let key = key KeyBind.search
-      let context () = Ui.mouse g.ui "search_ctx" (p, x, y, -div, line) `Right
+      let bar () = Ui.box g.ui (p, margin, ph/2, -1, sx 1) `White
     end
 
-    (* Browser *)
-    module Browser =
-    struct
-      let y = Search.y + line + margin
+    module type Divider = module type of MakeDivider (struct let i = 0 end)
 
-      let style = rich_table_style 0 false
-      let area = (p, margin, y, -div, -bottom)
-
-      let table args = Ui.browser g.ui "br" area style args
-      let mouse args = Ui.rich_table_mouse g.ui area style args
-      let drag args = Ui.rich_table_drag g.ui area style args
-      let error_box () = Ui.box g.ui area (Ui.error_color g.ui)
-
-      module Key =
-      struct
-        let fold = focus_key KeyBind.fold_dir
-        let rename b =
-          focus_key KeyBind.name_dir b || focus_key KeyBind.name_dir2 b
-      end
-
-      module Rename =
-      struct
-        let area args = Ui.browser_entry_text_area g.ui area style args
-        let box area = Ui.box g.ui area `Black
-        let edit area pad =
-          Ui.rich_edit_text g.ui "name_edit" area rich_edit_text_style true
-      end
-
-      (* Divider *)
-      let divider =
-        Ui.divider g.ui "br_div" (p, -div, margin, div, -bottom) `Horizontal
-    end
-
-    (* Buttons *)
-    module Edit =
-    struct
-      let w = edit_w g
-      let h = edit_h g
-      let button i j label key =
-        Ui.labeled_button g.ui (idxowner "ledit_but" j)
-          (p, margin + i * sx 5 + j * w, -h, w, h) (button_label_h g)
-          (Ui.inactive_color g.ui) (`Text label) key true
-
-      let insert = button 0 0 "ADD" KeyBind.add_dir
-      (*let remove = button 0 1 "DEL" KeyBind.deldir*)
-      let create = button 0 1 "NEW" KeyBind.new_dir
-      let view = button 0 2 "VIEW" KeyBind.view_dir
-      let tag = button 1 3 "TAG" KeyBind.tag
-      let rescan = button 1 4 "SCAN" KeyBind.scan_dir
-
-      let del = focus_key KeyBind.del
-      let del_alt = focus_key KeyBind.del2
-      let copy = focus_key KeyBind.copy
-    end
-
-
-    (* View Panes *)
-
-    module View =
-    struct
-      let libw = extension_w g  (* never is 0 *)
-
-      let style = rich_table_style 1 true
-      let grid_style = grid_table_style true
-
-      let make_mouse area =
-        let mouse = Ui.rich_table_mouse g.ui area style in
-        let grid_mouse = Ui.grid_table_mouse g.ui area grid_style in
-        mouse, grid_mouse
-
-      let make_drag area =
-        let drag = Ui.rich_table_drag g.ui area style `Above in
-        let grid_drag = Ui.grid_table_drag g.ui area grid_style `Left in
-        drag, grid_drag
-
-      let make_view owner area (spin_off_x, spin_off_y) =
-        let table = Ui.rich_table g.ui (subowner owner "tbl") area style in
-        let grid = Ui.grid_table g.ui (subowner owner "grid") area grid_style in
-        let mouse, grid_mouse = make_mouse area in
-        let p, _, _, _, _ = area in
-        let spin_x = spin_off_x + sx 4 + padw in
-        let spin_y = margin + line + spin_off_y + sy 4 + padh in
-        let spin_w = - scrollbar_w g - gutter in
-        let spin =
-          Ui.text g.ui (p, spin_x, spin_y, spin_w, text) `Left `Regular true in
-        area, table, grid, mouse, grid_mouse, spin
-
-      (* Upper left view *)
-      module Left =
-      struct
-        let x = library_x g + g.browser_width
-        let y = library_y g
-        let w = if g.right_shown then g.left_width else libw - g.browser_width
-        let h = if g.lower_shown then g.upper_height else -bottom
-        let p = Ui.pane g.ui "lft" (x, y, w, h)
-        let area = (p, 0, margin, -1, -1)
-
-        let view () = make_view "lft" area (0, 0)
-        let mouse () = make_mouse area
-        let drag () = make_drag area
-      end
-
-      (* Upper right view (optional) *)
-      module Right =
-      struct
-        let x = Left.x + g.left_width
-        let y = Left.y
-        let w = libw - g.browser_width - g.left_width
-        let h = Left.h
-        let p = Ui.pane g.ui "rgt" (x, y, w, h)
-        let area = (p, div, margin, -1, -1)
-
-        let view () = make_view "rgt" area (div, 0)
-        let mouse () = make_mouse area
-        let drag () = make_drag area
-      end
-
-      (* Lower view (optional) *)
-      module Lower =
-      struct
-        let x = Left.x
-        let y = Left.y + g.upper_height
-        let w = libw - g.browser_width
-        let h = -bottom
-        let p = Ui.pane g.ui "low" (x, y, w, h)
-        let area = (p, 0, div, -1, -1)
-
-        let view () = make_view "low" area (0, div)
-        let mouse () = make_mouse area
-        let drag () = make_drag area
-      end
-
-      (* Dividers *)
-      module Divider =
-      struct
-        let right = Ui.divider g.ui "rgt_div" (Right.p, 0, 0, div, -1) `Horizontal
-        let lower = Ui.divider g.ui "low_div" (Lower.p, 0, 0, -1, div) `Vertical
-      end
-    end
+    let dividers =
+      Array.init (g.library_split - 1)
+        (fun i -> (module MakeDivider (struct let i = i + 1 end) : Divider))
 
 
     (* Log Pane *)
 
     module Log =
     struct
-      let p' = p
-      let x = library_x g + g.browser_width
+      let p' = let (module Bottom : Section) = sections.(g.library_split - 1) in Bottom.p
+      let x = log_x g + g.browser_width
+      let y = log_y g
       let w = extension_w g - g.browser_width
-      let p = Ui.pane g.ui "log" (x, library_y g, w, -bottom)
+      let h = log_h g
+      let p = Ui.pane g.ui "log" (x, y, w, h)
 
-      let area = (p, 0, margin, -1, -1)
+      let area = (p, 0, margin, -1, -bottom)
       let table args =
         Ui.rich_table g.ui "log_tbl" area (rich_table_style 1 true) args
       let error_box () = Ui.box g.ui area (Ui.error_color g.ui)
@@ -908,72 +1026,13 @@ struct
         let bx i = margin + i * bw
         let by = -bh
         let button i color label key =
-          Ui.labeled_button g.ui (idxowner "log_but" i) (p', bx i, by, bw, bh)
-            (button_label_h g) (color g.ui) (`Text label) key true
+          Ui.labeled_button g.ui (idxowner "log_but" i)
+            (p', bx i, by, bw, bh) (button_label_h g) (color g.ui)
+            (`Text label) key true
 
         let ok = button 0 Ui.active_color "OK" KeyBind.ok
         let ok2 () = Ui.key g.ui KeyBind.ok2 true
         let cancel = button 1 Ui.inactive_color "CANCEL" KeyBind.cancel
-      end
-    end
-
-
-    (* Message Pane *)
-
-    module Message =
-    struct
-      let x = library_x g + g.browser_width
-      let y = -bottom
-      let w = extension_w g - g.browser_width
-      let h = bottom
-      let p = Ui.pane g.ui "msg" (x, y, w, h)
-
-      let mw = -2 * edit_w g (* = Copy.x 0 0 *) - sx 4
-      let box () = Ui.box g.ui (p, 0, footer, mw, line) `Black
-      let text =
-        Ui.color_text g.ui (p, sx 2, footer + padh, mw - sx 4, text) `Left
-    end
-
-
-    (* Copy Buttons *)
-
-    module Copy =
-    struct
-      let p = Message.p
-
-      module Button =
-      struct
-        let w = edit_w g
-        let h = edit_h g
-        let x i j = - i * sx 5 - (2 - j) * w
-        let area i j = (p, x i j, -h, w, h)
-
-        let button i j label key =
-          Ui.labeled_button g.ui (idxowner "copy_but" j) (area i j)
-            (button_label_h g) (Ui.inactive_color g.ui) (`Text label) key true
-        let shift_button i j key =
-          Ui.invisible_button g.ui (idxowner "copy_but" j) (area i j)
-            [`Shift] key
-
-        let append_left = button 0 0 "<" KeyBind.append_left
-        let append_right = button 0 1 ">" KeyBind.append_right
-        let replace_left = shift_button 0 0 KeyBind.replace_left
-        let replace_right = shift_button 0 1 KeyBind.replace_right
-
-        let append_lib, replace_lib, append_pl, replace_pl =
-          if g.extension_side = `Left then
-            append_left, replace_left, append_right, replace_right
-          else
-            append_right, replace_right, append_left, replace_left
-      end
-
-      module KeyBind =
-      struct
-        let append_lib, replace_lib, append_pl, replace_pl =
-          if g.extension_side = `Left then
-            KeyBind.(append_left, replace_left, append_right, replace_right)
-          else
-            KeyBind.(append_right, replace_right, append_left, replace_left)
       end
     end
   end
@@ -987,7 +1046,7 @@ struct
     module Dirs =
     struct
       let p = Ui.pane g.ui "dirs"
-        (library_x g, library_y g, g.directories_width, -1)
+        (filesel_x g, filesel_y g, g.directories_width, -1)
 
       let style = rich_table_style 1 false
       let area = (p, margin, margin, -div, -bottom)
@@ -998,8 +1057,11 @@ struct
     (* Files *)
     module Files =
     struct
-      let p = Ui.pane g.ui "files"
-        (library_x g + g.directories_width, library_y g, library_w g - g.directories_width, library_h g)
+      let x = filesel_x g + g.directories_width
+      let y = filesel_y g
+      let w = filesel_w g - g.directories_width
+      let h = filesel_h g
+      let p = Ui.pane g.ui "files" (x, y, w, h)
 
       let style = rich_table_style 1 true
       let area = (p, 0, margin, -1, -bottom)
@@ -1170,5 +1232,4 @@ struct
 end
 
 module type Window =
-  module type of Window
-    (struct let it = Geometry.make (Ui.make (Api.Window.init 0 0 0 0 "")) end)
+  module type of Window (struct let it = assert false end)

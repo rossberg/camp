@@ -28,14 +28,19 @@ let fullscreen (st : state) =
 
 (* Custom Column edit creation *)
 
-let edit_custom (st : state) (tab : _ Table.t) (view : _ Library.view) mouse kind attrs pos name s =
+let save_custom (st : state) sec_opt =
+  Option.iter (fun sec -> Option.iter (Library.save_dir sec) sec.current) sec_opt
+
+let edit_custom (st : state) sec_opt (tab : _ Table.t)
+  (view : _ Library.view) mouse kind attrs pos name s =
   if Ui.has_modal_rect st.geometry.ui then
     Ui.modal_rect st.geometry.ui "popup.custom" None;
-  Popup.set_custom st.popup name s
+  let idx_opt = Option.map (fun (sec : Library.section) -> sec.index) sec_opt in
+  Popup.set_custom st.popup idx_opt name s
     (fun s ->
       match Query.parse_custom kind s with
-      | Ok _ -> Library.error st.library ""; true
-      | Error s -> Library.error st.library s; false
+      | Ok _ -> Library.error st.library sec_opt ""; true
+      | Error s -> Library.error st.library sec_opt s; false
     )
     (fun name' s' ->
       let attr, w = List.nth attrs pos in
@@ -46,7 +51,7 @@ let edit_custom (st : state) (tab : _ Table.t) (view : _ Library.view) mouse kin
       view.sorting <-
         List.map (fun (a, o) -> (if a = attr then attr' else a), o) view.sorting;
       Table.dirty tab;
-      Option.iter (Library.save_dir st.library) st.library.current
+      save_custom st sec_opt;
     );
   st.geometry.popup_shown <- Some mouse;
   Ui.modal st.geometry.ui "popup.custom"
@@ -72,7 +77,7 @@ let command_menu st cmds =
 
 (* Header Menu creation *)
 
-let header_menu (st : state) (tab : _ Table.t) (view : _ Library.view) kind
+let header_menu (st : state) sec_opt (tab : _ Table.t) (view : _ Library.view) kind
   pos current_attrs unused_attrs hide =
   let mouse = Api.Mouse.pos (Ui.window st.geometry.ui) in
   let c = Ui.text_color st.geometry.ui in
@@ -121,13 +126,13 @@ let header_menu (st : state) (tab : _ Table.t) (view : _ Library.view) kind
         view.sorting <- List.filter (fun (a, _) -> a <> attr) view.sorting;
         let attrs' = List.filter (fun (a, _) -> a <> attr) attrs in
         view.columns <- Iarray.of_list attrs';
-        Option.iter (Library.save_dir st.library) st.library.current;
+        save_custom st sec_opt;
       )
       else if k < 2*n then
       (
         (* Edit entry *)
         Option.iter (fun (l, s) ->
-          edit_custom st tab view mouse kind attrs pos l s
+          edit_custom st sec_opt tab view mouse kind attrs pos l s
         ) custom;
       )
       else if k >= n' && k - n' < List.length adds then
@@ -137,7 +142,7 @@ let header_menu (st : state) (tab : _ Table.t) (view : _ Library.view) kind
         let i = min (pos + 1) (List.length attrs) in
         let attrs' = List.take i attrs @ [attr, 40] @ List.drop i attrs in
         view.columns <- Iarray.of_list attrs';
-        Option.iter (Library.save_dir st.library) st.library.current;
+        save_custom st sec_opt;
       )
       else
       (
@@ -145,7 +150,7 @@ let header_menu (st : state) (tab : _ Table.t) (view : _ Library.view) kind
         let attr = `Custom ("", "", ref Data.Unset) in
         let i = min (pos + 1) (List.length attrs) in
         let attrs' = List.take i attrs @ [attr, 40] @ List.drop i attrs in
-        edit_custom st tab view mouse kind attrs' i "" "";
+        edit_custom st sec_opt tab view mouse kind attrs' i "" "";
       )
     )
   in
@@ -533,7 +538,9 @@ let run_custom (st : state) (custom : Popup.custom) =
   (
     geo.popup_shown <- None;
     Popup.clear st.popup;
-    Library.error st.library "";
+    Option.iter (fun i ->
+      Library.error st.library (Some st.library.sections.(i)) ""
+    ) custom.section;
   )
   else
   (

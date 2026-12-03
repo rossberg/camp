@@ -24,6 +24,11 @@ let fmt_time t =
 
 (* Display operations *)
 
+let dirty_all (st : state) =
+  Playlist.dirty_all st.playlist;
+  Library.dirty_all st.library;
+  Filesel.dirty_all st.filesel
+
 let quit (st : state) =
   let win = Ui.window st.geometry.ui in
   if Api.Window.is_fullscreen win then
@@ -65,7 +70,7 @@ let toggle_library (st : state) =
       geo.library_shown <- true;
       if not geo.filesel_shown then
       (
-        State.focus_edit st st.library.search;
+        State.focus_edit st st.library.sections.(0).search;
         (* Switch side if window exceeds respective border *)
         let win = Ui.window geo.ui in
         let wx, _ = Api.Window.pos win in
@@ -85,19 +90,9 @@ let toggle_side (st : state) =
     geo.extension_side <- if geo.extension_side = `Left then `Right else `Left
   )
 
-
 let toggle_fps (st : state) =
   let ctl = st.control in
   ctl.fps <- not ctl.fps
-
-let dirty_all (st : state) =
-  Table.dirty st.playlist.table;
-  Table.dirty st.library.browser;
-  Table.dirty st.library.artists;
-  Table.dirty st.library.albums;
-  Table.dirty st.library.tracks;
-  Table.dirty st.filesel.dirs;
-  Table.dirty st.filesel.files
 
 let toggle_sdf (st : state) =
   let geo = st.geometry in
@@ -131,24 +126,24 @@ let resize_pad (st : state) delta =
 let clamp_grid = Geometry.(clamp min_grid_size max_grid_size)
 
 let resize_grid_avail (st : state) delta =
-  match st.library.current with
-  | None -> false
-  | Some (dir : Library.dir) ->
-    let geo = st.geometry in
-    clamp_grid (geo.grid + delta) <> geo.grid
+  Array.exists (fun (sec : Library.section) ->
+    match sec.current with
+    | None -> false
+    | Some (dir : Library.dir) ->
+      let geo = st.geometry in
+      clamp_grid (geo.grid + delta) <> geo.grid
+  ) st.library.sections
 
 let resize_grid (st : state) delta =
-  Option.iter (fun (dir : Library.dir) ->
-    let inc n =
-      n + delta *
-      if n <= 20 then 2 else
-      if n <= 60 then 4 else
-      if n <= 140 then 8 else
-      if n <= 300 then 16 else 32
-    in
-    let geo = st.geometry in
-    geo.grid <- clamp_grid (inc geo.grid);
-  ) st.library.current
+  let inc n =
+    n + delta *
+    if n <= 20 then 2 else
+    if n <= 60 then 4 else
+    if n <= 140 then 8 else
+    if n <= 300 then 16 else 32
+  in
+  let geo = st.geometry in
+  geo.grid <- clamp_grid (inc geo.grid)
 
 let clamp_zoom (st : state) =
   let sw, sh = Api.Window.max_size (Ui.window st.geometry.ui) in
@@ -379,8 +374,7 @@ let run (st : state) =
       else
       (
         Playlist.adjust_scroll st.playlist page;
-        Table.dirty st.library.tracks;
-        Table.dirty st.library.browser;
+        Library.dirty_all st.library;
       )
     );
   in
@@ -400,8 +394,7 @@ let run (st : state) =
       Control.switch st.control track;
       Control.play st.control;
       Playlist.adjust_scroll st.playlist page;
-      Table.dirty st.library.tracks;
-      Table.dirty st.library.browser;
+      Library.dirty_all st.library;
     )
   in
   let playing' = ControlUi.Nav.play focus (Some playing) in
@@ -431,8 +424,7 @@ let run (st : state) =
     (
       Control.stop st.control;
       Playlist.adjust_scroll st.playlist page;
-      Table.dirty st.library.tracks;
-      Table.dirty st.library.browser;
+      Library.dirty_all st.library;
     )
   in
   if ControlUi.Nav.stop focus (Some false) then
@@ -444,8 +436,7 @@ let run (st : state) =
   let eject (st : state) =
     Control.eject st.control;
     Playlist.remove_all st.playlist;
-    Table.dirty st.library.tracks;
-    Table.dirty st.library.browser
+    Library.dirty_all st.library;
   in
   if ControlUi.Nav.eject focus (Some false) then
   (
@@ -463,8 +454,7 @@ let run (st : state) =
     (
       Control.switch ctl (Playlist.current st.playlist);
       Control.play st.control;
-      Table.dirty st.library.tracks;
-      Table.dirty st.library.browser;
+      Library.dirty_all st.library;
     );
     Playlist.adjust_scroll st.playlist page
   in
@@ -492,8 +482,7 @@ let run (st : state) =
     Control.switch ctl next_track;
     if more then Control.play st.control;
     Playlist.adjust_scroll pl page;
-    Table.dirty st.library.tracks;
-    Table.dirty st.library.browser;
+    Library.dirty_all st.library;
   );
 
   (* Play modes *)
@@ -505,8 +494,7 @@ let run (st : state) =
       if stopped && pl.table.pos <> None then
       (
         Control.switch ctl (Playlist.current pl);
-        Table.dirty st.library.tracks;
-        Table.dirty st.library.browser;
+        Library.dirty_all st.library;
       );
       Playlist.adjust_scroll pl page;
     )

@@ -27,28 +27,35 @@ type views =
   tracks : tracks_view;
 }
 
-type dir = views Data.dir
+type dir = views array Data.dir
 type scan
 type cover
 
-type t = private
+type section = private
 {
-  mutable root : dir;
+  library : t;
+  index : int;
   mutable current : dir option;
   mutable error : string;
   mutable error_time : time;
   mutable refresh_time : time;
-  mutable covers_shown : bool;
-  mutable renaming : int option;
-  mutable log : Log.t option;
   mutable query : Query.query option;
   search : Edit.t;
-  rename : Edit.t;
   browser : (dir, Cache.t) Table.t;
   mutable artists : (artist, Cache.t) Table.t;
   mutable albums : (album, Cache.t) Table.t;
   mutable tracks : (track, Cache.t) Table.t;
+}
+
+and t = private
+{
+  mutable root : dir;
+  mutable sections : section array;
+  mutable log : Log.t option;
+  mutable renaming : (section * int) option;
+  rename : Edit.t;
   covers : cover Map.Make(String).t Atomic.t;
+  mutable covers_shown : bool;
   mutable age_covers : (path * cover) Seq.t;
   mutable views_clip : views option;
   mutable views_dir_default : views;
@@ -59,6 +66,8 @@ type t = private
 
 
 (* Constructor *)
+
+val max_sections : int
 
 val make : unit -> t
 val make_views : unit -> views
@@ -76,7 +85,7 @@ val ok : t -> error list
 
 (* Error Message *)
 
-val error : t -> string -> unit
+val error : t -> section option -> string -> unit
 
 
 (* Persistence *)
@@ -85,13 +94,13 @@ val print_state : t -> Text.t
 val print_intern : t -> Text.t
 val parse_state : t -> Text.t -> unit  (* assumes roots already set *)
 
-val save_playlist : t -> unit
-
 val save_db : t -> unit
 val load_db : t -> unit
 
-val save_browser : t -> unit
-val load_browser : t -> unit
+val save_browsers : t -> unit
+val load_browsers : t -> unit
+
+val save_playlist : section -> unit
 
 
 (* Scanning *)
@@ -107,47 +116,52 @@ val rescan_busy : t -> string option
 val refresh_after_rescan : t -> unit
 
 
-(* Browser *)
+(* Library *)
 
-val length_browser : t -> int
-
-val focus_search : t -> unit
-val focus_browser : t -> unit
-val refresh_browser : t -> unit
-
-val selected_dir : t -> int option
-val select_dir : t -> int -> unit
-val deselect_dir : t -> unit
-
-val insert_roots : t -> path list -> int -> bool
-val remove_roots : t -> path list -> bool
+val insert_roots : t -> section option -> path list -> int -> bool
+val remove_roots : t -> section option -> path list -> bool
 
 val find_dir : t -> path -> dir option
-val insert_dir : t -> path -> dir option
-val remove_dir : t -> path -> bool
-val reverse_dir : t -> dir -> unit
-val move_dir : t -> dir -> int -> int -> unit
-val save_dir : t -> dir -> unit
-val fold_dir : t -> dir -> bool -> unit
-val find_entry_dir : t -> dir -> int option
-
 val find_parent : t -> dir -> dir option
 val find_parents : t -> dir -> dir list
 val find_parent_pos : t -> dir -> int
-
-val current_is_all : t -> bool
-val current_is_root : t -> bool
-val current_is_dir : t -> bool
-val current_is_album : t -> bool
-val current_is_playlist : t -> bool
-val current_is_viewlist : t -> bool
-val current_is_shown_playlist : t -> bool  (* tracks view is active *)
-val current_is_shown_viewlist : t -> bool  (* tracks view is active *)
-val current_is_plain_playlist : t -> bool  (* tracks view is sorted by pos *)
-
 val has_track : t -> track -> bool
 
-val start_rename : t -> int -> unit
+
+(* Browser *)
+
+val length_browser : section -> int
+
+val focus_search : section -> unit
+val focus_browser : section -> unit
+val refresh_browser : section -> unit
+
+val selected_dir : section -> int option
+val select_dir : section -> int -> unit
+val deselect_dir : section -> unit
+
+val insert_dir : section -> path -> dir option
+val remove_dir : section -> path -> bool
+val reverse_dir : section -> dir -> unit
+val move_dir : section -> dir -> int -> int -> unit
+val save_dir : section -> dir -> unit
+val fold_dir : section -> dir -> bool -> unit
+val find_entry_dir : section -> dir -> int option
+
+val current_is_all : section -> bool
+val current_is_root : section -> bool
+val current_is_dir : section -> bool
+val current_is_album : section -> bool
+val current_is_playlist : section -> bool
+val current_is_viewlist : section -> bool
+val current_is_shown_playlist : section -> bool  (* tracks view is active *)
+val current_is_shown_viewlist : section -> bool  (* tracks view is active *)
+val current_is_plain_playlist : section -> bool  (* tracks view is sorted by pos *)
+
+
+(* Modals *)
+
+val start_rename : t -> section -> int -> unit
 val end_rename : t -> bool -> unit
 val start_log : t -> Log.t -> unit
 val end_log : t -> unit
@@ -158,81 +172,85 @@ val end_log : t -> unit
 val attr_name : [< any_attr_ex] -> string
 val attr_align : [< any_attr_ex] -> [`Left | `Right | `Center]
 
-val refresh_tracks_sync : t -> unit
-val refresh_albums_tracks_sync : t -> unit
-val refresh_artists_albums_tracks_sync : t -> unit
+val refresh_tracks_sync : section -> unit
+val refresh_albums_tracks_sync : section -> unit
+val refresh_artists_albums_tracks_sync : section -> unit
 
 val refresh_tracks :
-  ?busy: bool -> ?after: (unit -> unit) -> t -> unit
+  ?busy: bool -> ?after: (unit -> unit) -> section -> unit
 val refresh_albums_tracks :
-  ?busy: bool -> ?after: (unit -> unit) -> t -> unit
+  ?busy: bool -> ?after: (unit -> unit) -> section -> unit
 val refresh_artists_albums_tracks :
-  ?busy: bool -> ?after: (unit -> unit) -> t -> unit
+  ?busy: bool -> ?after: (unit -> unit) -> section -> unit
 
-val refresh_artists_is_busy : t -> bool
-val refresh_albums_is_busy : t -> bool
-val refresh_tracks_is_busy : t -> bool
+val refresh_artists_is_busy : section -> bool
+val refresh_albums_is_busy : section -> bool
+val refresh_tracks_is_busy : section -> bool
 
-val reorder_artists : t -> unit
-val reorder_albums : t -> unit
-val reorder_tracks : t -> unit
+val reorder_artists : section -> unit
+val reorder_albums : section -> unit
+val reorder_tracks : section -> unit
 
-val focus_artists : t -> unit
-val focus_albums : t -> unit
-val focus_tracks : t -> unit
+val focus_artists : section -> unit
+val focus_albums : section -> unit
+val focus_tracks : section -> unit
+
+val defocus_section : section -> unit
 val defocus : t -> unit
 
-val has_selection : t -> bool
-val num_selected : t -> int
-val first_selected : t -> int option
-val last_selected : t -> int option
-val is_selected : t -> int -> bool
-val selected : t -> track array
+val has_selection : section -> bool
+val num_selected : section -> int
+val first_selected : section -> int option
+val last_selected : section -> int option
+val is_selected : section -> int -> bool
+val selected : section -> track array
 
-val select : t -> int -> int -> unit
-val deselect : t -> int -> int -> unit
-val select_all : t -> unit
-val deselect_all : t -> unit
-val select_invert : t -> unit
+val select : section -> int -> int -> unit
+val deselect : section -> int -> int -> unit
+val select_all : section -> unit
+val deselect_all : section -> unit
+val select_invert : section -> unit
 
-val set_search : t -> string -> unit
-val clear_search : t -> unit
-val refresh_search : t -> unit
+val set_search : section -> string -> unit
+val clear_search : section -> unit
+val refresh_search : section -> unit
 
-val copy_views : t -> unit
-val paste_views : t -> unit
-val default_views : t -> unit
-val template_views : t -> unit
-val inherit_views : t -> bool -> bool -> unit
-val propagate_views : t -> bool -> bool -> unit
+val copy_views : section -> unit
+val paste_views : section -> unit
+val default_views : section -> unit
+val template_views : section -> unit
+val inherit_views : section -> bool -> bool -> unit
+val propagate_views : section -> bool -> bool -> unit
 
-val make_viewlist : t -> dir -> string
+val make_viewlist : section -> dir -> string
+
+val dirty_all : t -> unit
 
 
 (* Playlist Editing *)
 
-val length : t -> int
-val tracks : t -> track array
-val table : t -> (track, Cache.t) Table.t
+val length : section -> int
+val tracks : section -> track array
+val table : section -> (track, Cache.t) Table.t
 
-val insert : t -> int -> track array -> unit
-val append : t -> track array -> unit
-val replace_all : t -> track array -> unit
-val replace_map : t -> track Map.Make(String).t -> bool -> unit
+val insert : section -> int -> track array -> unit
+val append : section -> track array -> unit
+val replace_all : section -> track array -> unit
+val replace_map : section -> track Map.Make(String).t -> bool -> unit
 
-val remove_all : t -> unit
-val remove_selected : t -> unit
-val remove_unselected : t -> unit
-val remove_invalid : t -> bool -> unit
-val remove_duplicates : t -> bool -> unit
+val remove_all : section -> unit
+val remove_selected : section -> unit
+val remove_unselected : section -> unit
+val remove_invalid : section -> bool -> unit
+val remove_duplicates : section -> bool -> unit
 
-val move_selected : t -> int -> unit
-val reverse_selected : t -> unit
-val reverse_all : t -> unit
-val reorder_all : t -> unit
+val move_selected : section -> int -> unit
+val reverse_selected : section -> unit
+val reverse_all : section -> unit
+val reorder_all : section -> unit
 
-val undo : t -> unit
-val redo : t -> unit
+val undo : section -> unit
+val redo : section -> unit
 
 
 (* Playlist Repair *)

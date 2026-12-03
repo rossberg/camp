@@ -22,17 +22,20 @@ type t =
   mutable playlist_shown : bool;
   mutable playlist_headers : bool;
   mutable library_shown : bool;
+  mutable library_split : int;
+  mutable section_heights : int array;
   mutable settings_shown : bool;
   mutable window : float * float * float * float;
+  mutable log_shown : bool;
   mutable repair_log_columns : int iarray;
   mutable filesel_shown : bool;
   mutable popup_shown : Api.point option;
   mutable browser_width : int;
   mutable directories_width : int;
-  mutable left_width : int;
-  mutable right_shown : bool;
-  mutable upper_height : int;
-  mutable lower_shown : bool;
+  mutable left_widths : int array;
+  mutable right_shown : bool array;
+  mutable upper_heights : int array;
+  mutable lower_shown : bool array;
   mutable grid : int;
   mutable zoom_size : int;
   mutable zoom_pos : Api.point option;
@@ -45,6 +48,7 @@ type t =
 
 let control_min_w = 360
 let control_min_h = 160
+let library_max_split = Library.max_sections
 
 let make ui =
   {
@@ -68,17 +72,20 @@ let make ui =
     playlist_shown = false;
     playlist_headers = false;
     library_shown = false;
+    library_split = 1;
+    section_heights = Array.make library_max_split 360;
     settings_shown = false;
     window = 1.0, 1.0, 1.0, 1.0;
+    log_shown = false;
     repair_log_columns = [|200; 30; 300; 300|];
     filesel_shown = false;
     popup_shown = None;
     browser_width = 160;
     directories_width = 150;
-    left_width = 200;
-    right_shown = false;
-    upper_height = 200;
-    lower_shown = false;
+    left_widths = Array.make library_max_split 200;
+    right_shown = Array.make library_max_split false;
+    upper_heights = Array.make library_max_split 200;
+    lower_shown = Array.make library_max_split false;
     grid = 100;
     zoom_size = 500;
     zoom_pos = None;
@@ -135,6 +142,7 @@ let playlist_shown g = g.playlist_shown && not g.settings_shown
 let settings_shown g = g.settings_shown
 let library_shown g = g.library_shown && not g.filesel_shown
 let filesel_shown g = g.filesel_shown
+let log_shown g = g.log_shown
 let popup_shown g = g.popup_shown <> None
 
 let control_w g = g.control_width
@@ -165,6 +173,16 @@ let library_y g = control_y g
 let library_w g = if g.library_shown then extension_w g else 0
 let library_h g = control_h g + extension_h g
 
+let section_x g _i = library_x g
+let section_y g i = library_y g + Array.(fold_left (+) 0 (sub g.section_heights 0 i))
+let section_w g _i = library_w g
+let section_h g i = g.section_heights.(i)
+
+let log_x g = section_x g (g.library_split - 1)
+let log_y g = section_y g (g.library_split - 1)
+let log_w g = section_w g (g.library_split - 1)
+let log_h g = section_h g (g.library_split - 1)
+
 let filesel_x g = extension_x g
 let filesel_y g = control_y g
 let filesel_w g = if g.filesel_shown then extension_w g else 0
@@ -179,25 +197,27 @@ let live_win_h g = snd (Api.Window.size (Ui.window g.ui))
 let browser_min_w g = sx g 160
 let left_min_w g = sx g 40
 let views_min_w g = 2 * left_min_w g
-let library_min_w g = browser_min_w g + views_min_w g
+let section_min_w g = browser_min_w g + views_min_w g
+
+let playlist_min_h g = 2 * line_h g + bottom_h g
+let settings_min_h g = sx g 40 + 2 * margin g
+
+let upper_min_h g = divider_w g + 3 * line_h g + scrollbar_w g + 3
+let views_min_h g = 2 * upper_min_h g + bottom_h g
+let section_min_h g = views_min_h g
 
 let directories_min_w g = browser_min_w g
 let files_min_w g = left_min_w g
 let filesel_min_w g = directories_min_w g + files_min_w g
 
-let upper_min_h g = margin g + 3 * line_h g + scrollbar_w g + 3
-let lower_min_h g = divider_w g + 3 * line_h g + scrollbar_w g + 3
-
 let browser_max_w g = extension_w g - views_min_w g
 let directories_max_w g = extension_w g - files_min_w g
-let left_max_w g = extension_w g - g.browser_width - left_min_w g
-let upper_max_h g = library_h g - bottom_h g - lower_min_h g
+let section_max_w g _i = extension_w g - browser_min_w g
+let left_max_w g _i = extension_w g - g.browser_width - left_min_w g
+let upper_max_h g i = section_h g i - bottom_h g - upper_min_h g
 
-let playlist_min_h g = bottom_h g + max (margin g + 2 * line_h g) (upper_min_h g + lower_min_h g - control_h g)
-let settings_min_h g = 40 + 2 * margin g
-
-let extension_min_w g = max (library_min_w g) (filesel_min_w g)
-let extension_min_h g = max (playlist_min_h g) (settings_min_h g)
+let extension_min_w g = max (section_min_w g) (filesel_min_w g)
+let extension_min_h g = max (max (playlist_min_h g) (settings_min_h g)) (library_max_split * section_min_h g - control_min_h)
 let extension_max_w g = live_win_w g - control_min_w
 let extension_max_h g = live_win_h g - control_min_h
 
@@ -284,6 +304,8 @@ let ok geo =
     check "extension height in range"
       (geo.extension_height >= extension_min_h geo)
   ) @
+  check "library section heights sum up"
+    (library_h geo = section_y geo geo.library_split) @
   (if not geo.library_shown then [] else
     check "browser width minimum positive"
       (browser_min_w geo >= 0) @
@@ -292,12 +314,15 @@ let ok geo =
     check "browser width in range"
       ( geo.browser_width >= browser_min_w geo &&
         geo.browser_width <= browser_max_w geo ) @
-    check "left view width in range"
-      ( geo.left_width >= left_min_w geo &&
-        geo.left_width <= left_max_w geo ) @
-    check "upper view height in range"
-      ( geo.upper_height >= upper_min_h geo &&
-        geo.upper_height <= upper_max_h geo ) @
+    List.concat_map (fun i ->
+      check "left view width in range"
+        ( geo.left_widths.(i) >= left_min_w geo &&
+          geo.left_widths.(i) <= left_max_w geo i ) @
+      check "upper view height in range"
+        ( geo.upper_heights.(i) >= upper_min_h geo &&
+          geo.upper_heights.(i) <= upper_max_h geo i ) @
+      []
+    ) (List.init geo.library_split Fun.id) @
     []
   ) @
   (if not geo.filesel_shown then [] else
@@ -531,6 +556,48 @@ let change_geo geo x y w h dx dy dw dh dcw dch focusw focush flexcw flexch =
   (dx'', dy'', dw'', dh'')
 
 
+let clamp_split geo =
+  if extension_shown_w geo then
+  (
+    let shs = Array.copy geo.section_heights in
+    let lws = Array.copy geo.left_widths in
+    let uhs = Array.copy geo.upper_heights in
+    let dh = ref (win_h geo - section_y geo geo.library_split) in
+    for i = geo.library_split - 1 downto 0 do
+      if !dh > 0 then
+      (
+        geo.section_heights.(i) <- geo.section_heights.(i) + !dh;
+        dh := 0;
+      )
+      else if !dh < 0 then
+      (
+        let shi' = geo.section_heights.(i) + !dh in
+        let shi'' = min shi' (section_min_h geo) in
+        dh := !dh + geo.section_heights.(i) - shi'';
+        geo.section_heights.(i) <- shi'';
+        geo.left_widths.(i) <- clamp (left_min_w geo) (left_max_w geo i) lws.(i);
+        geo.upper_heights.(i) <- clamp (upper_min_h geo) (upper_max_h geo i) uhs.(i);
+      )
+    done;
+    assert (!dh = 0);
+    assert (win_h geo = section_y geo geo.library_split);
+
+    if !App.debug_layout && (
+      shs <> geo.section_heights ||
+      lws <> geo.left_widths ||
+      uhs <> geo.upper_heights
+    )
+    then
+    (
+      let split xs =
+        String.concat ":" (Array.to_list (Array.map string_of_int xs)) in
+      Printf.eprintf "  lh=%s->%s lw=%s->%s uh=%s->%s\n%!"
+        (split shs) (split geo.section_heights)
+        (split lws) (split geo.left_widths)
+        (split uhs) (split geo.upper_heights)
+    )
+  )
+
 let clamp_geo geo =
   if extension_shown_h geo then
   (
@@ -567,30 +634,60 @@ let clamp_geo geo =
     );
 
     let bw = geo.browser_width in
-    let lw = geo.left_width in
-    let uh = geo.upper_height in
     let dw = geo.directories_width in
     geo.browser_width <- clamp (browser_min_w geo) (browser_max_w geo) bw;
-    geo.left_width <- clamp (left_min_w geo) (left_max_w geo) lw;
-    geo.upper_height <- clamp (upper_min_h geo) (upper_max_h geo) uh;
     geo.directories_width <-
       clamp (directories_min_w geo) (directories_max_w geo) dw;
 
     if !App.debug_layout && (
       bw <> geo.browser_width ||
-      lw <> geo.left_width ||
-      uh <> geo.upper_height ||
       dw <> geo.directories_width
-    ) then
+    )
+    then
     (
-      Printf.eprintf
-        "  ext=%d,%d bw=%d->%d lw=%d->%d uh=%d->%d dw=%d->%d\n%!"
+      Printf.eprintf "  ext=%d,%d bw=%d->%d dw=%d->%d\n%!"
         geo.extension_width geo.extension_height
         bw geo.browser_width
-        lw geo.left_width
-        uh geo.upper_height
         dw geo.directories_width
-    )
+    );
+
+    clamp_split geo;
+  )
+
+
+let change_split geo n =
+  if n <> geo.library_split then
+  (
+    let wh = library_h geo in
+    let ahs =
+      Array.mapi (fun i h ->
+        if i < geo.library_split then float h /. float wh else 1.0 /. float n
+      ) (Array.sub geo.section_heights 0 n)
+    in
+    let ratio = Array.fold_left (+.) 0.0 ahs in
+    let ahs' = Array.map (fun ah -> ah /. ratio) ahs in
+
+    let wh' = ref wh in
+    let min_h = section_min_h geo in
+    for i = 0 to n - 2 do
+      let h = max min_h (int_of_float (ahs'.(i) *. float wh)) in
+      geo.section_heights.(i) <- h;
+      wh' := !wh' - h;
+    done;
+    (*assert (!wh' >= min_h);*)
+    geo.section_heights.(n - 1) <- !wh';
+
+    geo.library_split <- n;
+(*
+    for i = 0 to n - 1 do
+      geo.left_widths.(i) <-
+        clamp (left_min_w geo) (left_max_w geo i) geo.left_widths.(i);
+      geo.upper_heights.(i) <-
+        clamp (upper_min_h geo) (upper_max_h geo i) geo.upper_heights.(i);
+    done;
+*)
+
+    clamp_split geo;
   )
 
 
@@ -661,18 +758,18 @@ let apply_geo geo scr (ax, ay, aw, ah) : int * int * int * int =
   x, y, win_w geo, win_h geo
 
 
-let abstract_view_geo geo : int * int =
-  let w = geo.left_width in
-  let h = geo.upper_height in
-  let aw = if w - left_min_w geo < left_max_w geo - w then w else w - left_max_w geo in
-  let ah = if h - upper_min_h geo < upper_max_h geo - h then h else h - upper_max_h geo in
+let abstract_view_geo geo i : int * int =
+  let w = geo.left_widths.(i) in
+  let h = geo.upper_heights.(i) in
+  let aw = if w - left_min_w geo < left_max_w geo i - w then w else w - left_max_w geo i in
+  let ah = if h - upper_min_h geo < upper_max_h geo i - h then h else h - upper_max_h geo i in
   aw, ah
 
-let apply_view_geo geo (aw, ah) =
-  let w = if aw >= 0 then aw else left_max_w geo + aw in
-  let h = if ah >= 0 then ah else upper_max_h geo + ah in
-  geo.left_width <- clamp (left_min_w geo) (left_max_w geo) w;
-  geo.upper_height <- clamp (upper_min_h geo) (upper_max_h geo) h
+let apply_view_geo geo i (aw, ah) =
+  let w = if aw >= 0 then aw else left_max_w geo i + aw in
+  let h = if ah >= 0 then ah else upper_max_h geo i + ah in
+  geo.left_widths.(i) <- clamp (left_min_w geo) (left_max_w geo i) w;
+  geo.upper_heights.(i) <- clamp (upper_min_h geo) (upper_max_h geo i) h
 
 
 (* Persistence *)
@@ -706,8 +803,10 @@ let print_state geo =
     "lib_side", enum side_enum geo.extension_side;
     "lib_width", interval 0.0 1.0 aw;
     "browser_width", nat geo.browser_width;
-    "upper_height", nat geo.upper_height;
-    "left_width", nat geo.left_width;
+    "lib_split", nat geo.library_split;
+    "lib_height", (array nat) geo.section_heights;
+    "upper_height", (array nat) geo.upper_heights;
+    "left_width", (array nat) geo.left_widths;
     "directories_width", nat geo.directories_width;
     "grid", nat geo.grid;
     "repair_cols", iarray nat geo.repair_log_columns;
@@ -778,10 +877,20 @@ let parse_state geo =  (* assumes playlist and library loaded *)
       (fun w -> raw := w);
     apply (r $? "browser_width") (num (browser_min_w geo) (browser_max_w geo))
       (fun w -> geo.browser_width <- w);
-    apply (r $? "left_width") (num (left_min_w geo) (left_max_w geo))
-      (fun w -> geo.left_width <- w);
-    apply (r $? "upper_height") (num (upper_min_h geo) (upper_max_h geo))
-      (fun h -> geo.upper_height <- h);
+    apply (r $? "lib_height") (array (num (section_min_h geo) (win_h geo)))
+      (fun hs -> geo.section_heights <- hs);
+    apply (r $? "left_width") (
+        (num (left_min_w geo) max_int >-> Array.make 1) |||
+        (array (num (left_min_w geo) max_int))
+      )
+      (fun ws -> Array.blit ws 0 geo.left_widths 0 (min library_max_split (Array.length ws)));
+    apply (r $? "upper_height") (
+        (num (upper_min_h geo) max_int >-> Array.make 1) |||
+        (array (num (upper_min_h geo) max_int))
+      )
+      (fun hs -> Array.blit hs 0 geo.upper_heights 0 (min library_max_split (Array.length hs)));
+    apply (r $? "lib_split") (num 1 library_max_split)
+      (fun n -> change_split geo n);
     apply (r $? "directories_width") (num (directories_min_w geo) (directories_max_w geo))
       (fun w -> geo.directories_width <- w);
     apply (r $? "grid") (num min_grid_size max_grid_size)
@@ -794,6 +903,7 @@ let parse_state geo =  (* assumes playlist and library loaded *)
       (fun po -> geo.zoom_pos <- po);
     apply (r $? "zoom_text_size") (num min_text_size max_text_size)
       (fun h -> geo.zoom_text <- h);
+
     geo.window <- (!rax, !ray, !raw, !rah);
   )
 

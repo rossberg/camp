@@ -73,6 +73,8 @@ let defocus pl = Table.defocus pl.table
 let adjust_scroll pl page =
   Option.iter (fun i -> Table.adjust_vscroll pl.table i 1 page) pl.table.pos
 
+let dirty_all pl = Table.dirty pl.table
+
 
 (* Total *)
 

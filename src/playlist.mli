@@ -52,6 +52,8 @@ val focus : t -> unit
 val defocus : t -> unit
 val adjust_scroll : t -> int -> unit
 
+val dirty_all : t -> unit
+
 
 (* Total *)
 
