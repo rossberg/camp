@@ -1,10 +1,18 @@
 === 0.9.9 (WIP) ===
 
+TODO for split:
+* dividers
+* open/close non-bottom section
+* upper view height invariant violation (open/close sections a few times)
+* busy spins not updating
+* drag & drop on log
+
 Playlist:
 - [chg] Show extended info even for separator entries
 
 Library:
 - [new] Playlist Repair can be interactively refined in various ways
+- [new] Library can be split into two browsing views
 - [new] Context menus include web searches on relevant sites
 - [fix] Crash when currently selected directory is gone after browser refresh
 

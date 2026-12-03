@@ -7,13 +7,15 @@ type state = State.t
 
 (* Initiate *)
 
+let library_error_flash = ref (fun _ -> assert false)
+
 let filesel (st : state) kind access path ext f =
   let run path =
     try f path with Sys_error msg ->
       let op = match access with `Read -> "reading" | `Write -> "writing" in
-      Library.error st.library ("Error " ^ op ^ " file " ^ path ^ ", " ^ msg);
-      let (module WindowUi) = Option.get st.layout in
-      WindowUi.Library.Browser.error_box ();  (* flash *)
+      let sec = Some st.library.sections.(st.geometry.library_split - 1) in
+      Library.error st.library sec ("Error " ^ op ^ " file " ^ path ^ ", " ^ msg);
+      !library_error_flash st
   in
   if path <> "" then Filesel.set_dir_path st.filesel path;
   st.filesel.op <- Some Filesel.{kind; access; run};

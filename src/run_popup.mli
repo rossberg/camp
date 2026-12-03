@@ -12,6 +12,7 @@ val fullscreen : State.t -> unit
 val command_menu : State.t -> (Ui.menu_entry * (unit -> unit)) iarray -> unit
 val header_menu :
   State.t ->
+  Library.section option ->
   ('c, 'd) Table.t ->
   ('c, [< Data.any_attr_ex > `Custom] as 'a) Library.view ->
   ('x, 'b) Data.kind ->

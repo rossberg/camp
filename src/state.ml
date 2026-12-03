@@ -100,19 +100,23 @@ let foci_playlist (pl : Playlist.t) =
 let foci_settings (set : Settings.t) =
   List.map foci_edit (Settings.foci set)
 
-let foci_library (lib : Library.t) =
+let foci_section (sec : Library.section) =
   let f tab st = focus_library st tab in
-  [foci_edit lib.search; foci_table f lib.browser] @
-  match lib.current, lib.log with
-  | Some dir, None ->
-    let view = dir.view in
-    (if view.artists.shown <> None && not (Library.refresh_artists_is_busy lib) then
-      [foci_table f lib.artists] else []) @
-    (if view.albums.shown <> None && not (Library.refresh_albums_is_busy lib) then
-      [foci_table f lib.albums] else []) @
-    (if view.tracks.shown <> None && not (Library.refresh_tracks_is_busy lib) then
-      [foci_table f lib.tracks] else [])
-  | _, _ -> []
+  [foci_edit sec.search; foci_table f sec.browser] @
+  match sec.current with
+  | None -> []
+  | Some dir ->
+    let view = dir.view.(sec.index) in
+    (if view.artists.shown <> None && not (Library.refresh_artists_is_busy sec) then
+      [foci_table f sec.artists] else []) @
+    (if view.albums.shown <> None && not (Library.refresh_albums_is_busy sec) then
+      [foci_table f sec.albums] else []) @
+    (if view.tracks.shown <> None && not (Library.refresh_tracks_is_busy sec) then
+      [foci_table f sec.tracks] else [])
+
+let foci_library (lib : Library.t) split =
+  let secs = Array.sub lib.sections 0 (split - Bool.to_int (lib.log <> None)) in
+  List.concat_map foci_section (Array.to_list secs)
 
 let foci_filesel (fs : Filesel.t) =
   let f tab st = focus_filesel st tab in
@@ -127,7 +131,7 @@ let foci st =
   (if Geometry.settings_shown geo then foci_settings st.settings else
    if Geometry.playlist_shown geo then foci_playlist st.playlist else []) @
   (if Geometry.filesel_shown geo then foci_filesel st.filesel else
-   if Geometry.library_shown geo then foci_library st.library else [])
+   if Geometry.library_shown geo then foci_library st.library geo.library_split else [])
 
 
 let focus_find foci =
@@ -197,22 +201,6 @@ let dumped_before = ref None
 
 let check msg b = if b then [] else [msg]
 
-let focus st =
-  let pl = st.playlist in
-  let lib = st.library in
-  let fs = st.filesel in
-  List.filter snd [
-    "playlist", pl.table.focus;
-    "browser", lib.browser.focus;
-    "tracks", lib.tracks.focus;
-    "albums", lib.albums.focus;
-    "artists", lib.artists.focus;
-    "search", lib.search.focus;
-    "directories", fs.dirs.focus;
-    "files", fs.files.focus;
-    "input", fs.input.focus;
-  ]
-
 let ok' st =
   Config.ok st.config @
   Geometry.ok st.geometry @
@@ -221,9 +209,11 @@ let ok' st =
   Library.ok st.library @
   Filesel.ok st.filesel @
   Popup.ok st.popup @
-  check "at most one focus" (List.length (focus st) <= 1) @
+  check "at most one focus" (List.length (List.filter fst (foci st)) <= 1) @
   check "playlist empty when no current track"
     (st.control.current <> None || st.playlist.table.entries = [||]) @
+  check "log set when shown"
+    (st.geometry.log_shown = (st.library.log <> None)) @
   check "file selection with op"
     (st.geometry.filesel_shown = (st.filesel.op <> None)) @
   check "popup modal"
@@ -267,7 +257,7 @@ let save_after st tdelta =
 
 let save st =
   Library.save_db st.library;
-  Library.save_browser st.library;
+  Library.save_browsers st.library;
   Playlist.save_playlist st.playlist;
   save_after st 0.0
 
@@ -275,7 +265,7 @@ let load st =
   Random.self_init ();
 
   Library.load_db st.library;
-  Library.load_browser st.library;
+  Library.load_browsers st.library;
   Library.rescan_root st.library `Quick;
   Playlist.load_playlist st.playlist;
 

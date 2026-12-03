@@ -6,6 +6,9 @@ open Audio_file
 
 val run : State.t -> unit
 
+val library_error_flash : (State.t -> unit) ref  (* cyclic *)
+
+
 (* Initiate File Selection *)
 
 val filesel : State.t ->

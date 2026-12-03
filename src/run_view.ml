@@ -8,6 +8,7 @@ module Map = Map.Make(String)
 type path = File.path
 type dir = Library.dir
 type state = State.t
+type section = Library.section
 type table = (Data.track, Ui.cached) Table.t
 
 
@@ -37,6 +38,19 @@ let spin_changed (st : state) =
 
 
 
+(* Sections *)
+
+let library_split (st : state) n =
+  State.delay st (fun () ->
+    for i = n to st.geometry.library_split - 1 do
+      (* Disabled sections have no selection *)
+      Library.deselect_dir st.library.sections.(i);
+      Library.defocus_section st.library.sections.(i);
+    done;
+    Geometry.change_split st.geometry n;
+  )
+
+
 (* Generic abstraction *)
 
 (*
@@ -62,6 +76,7 @@ sig
   end
 
   val it : t
+  val sec_opt : section option
   val tab : table
   val is_same : bool
   val focus : State.t -> unit
@@ -70,7 +85,7 @@ sig
   val line : int
   val page : int
   (*val deselect_other : unit -> unit*)
-  val refresh_deps : Library.t -> unit
+  val refresh_deps : t -> unit
 
 (*
   val modify_view : (modifyer -> unit) option
@@ -121,6 +136,7 @@ let playlist_view (st : state) : view =
     let is_same = true
     let it = st.playlist
     let tab = st.playlist
+    let sec_opt = None
     let focus = State.focus_playlist
     let area = WindowUi.Playlist.area
     let is_grid = false
@@ -138,24 +154,27 @@ let playlist_view (st : state) : view =
 *)
   end)
 
-let tracks_view (st : state) : view =
+let tracks_view (st : state) (sec : section) : view =
   let (module WindowUi) = Option.get st.layout in
+  let (module SectionUi) = WindowUi.Library.sections.(sec.index) in
   (module struct
     include Library
+    type t = section
     module Select = Library
-    type table = t
+    type table = section
     let is_same = true
-    let it = st.library
-    let tab = st.library
-    let focus st = State.focus_library st st.library.tracks
+    let it = sec
+    let tab = sec
+    let sec_opt = Some sec
+    let focus st = State.focus_library st sec.tracks
     let area =
-      let open WindowUi.Library.View in
-      if st.geometry.lower_shown then Lower.area else Left.area
+      let open SectionUi.View in
+      if st.geometry.lower_shown.(sec.index) then Lower.area else Left.area
     let is_grid =
-      Option.exists (fun (dir : dir) -> dir.view.tracks.shown = Some `Grid)
+      Option.exists (fun (dir : dir) -> dir.view.(sec.index).tracks.shown = Some `Grid)
         it.current
     let line, page =
-      let open WindowUi.Library.View in
+      let open SectionUi.View in
       if is_grid then
         let n, m = Ui.grid_table_page st.geometry.ui area grid_style in
         n, n * m
@@ -176,31 +195,34 @@ let tracks_view (st : state) : view =
 *)
   end)
 
-let albums_view (st : state) : view =
+let albums_view (st : state) (sec : section) : view =
   let (module WindowUi) = Option.get st.layout in
+  let (module SectionUi) = WindowUi.Library.sections.(sec.index) in
   (module struct
     include Library
+    type t = section
     module Select = Table
     type table = (Data.album, Cache.t) Table.t
     let is_same = false
-    let it = st.library
-    let tab = it.albums
+    let it = sec
+    let tab = sec.albums
+    let sec_opt = Some sec
     let focus st = State.focus_library st tab
     let area =
-      let open WindowUi.Library.View in
-      if st.geometry.right_shown then Right.area else Left.area
+      let open SectionUi.View in
+      if st.geometry.right_shown.(sec.index) then Right.area else Left.area
     let is_grid =
-      Option.exists (fun (dir : dir) -> dir.view.albums.shown = Some `Grid)
+      Option.exists (fun (dir : dir) -> dir.view.(sec.index).albums.shown = Some `Grid)
         it.current
     let line, page =
-      let open WindowUi.Library.View in
+      let open SectionUi.View in
       if is_grid then
         let n, m = Ui.grid_table_page st.geometry.ui area grid_style in
         n, n * m
       else
         1, Ui.rich_table_page st.geometry.ui area style
     (*let deselect_other = ignore*)
-    let refresh_deps lib = Library.refresh_tracks lib
+    let refresh_deps sec = Library.refresh_tracks sec
 (*
     let modify_view =
       Option.map (fun (dir : dir) {f} ->
@@ -214,22 +236,25 @@ let albums_view (st : state) : view =
 *)
   end)
 
-let artists_view (st : state) : view =
+let artists_view (st : state) (sec : section) : view =
   let (module WindowUi) = Option.get st.layout in
+  let (module SectionUi) = WindowUi.Library.sections.(sec.index) in
   (module struct
     include Library
+    type t = section
     module Select = Table
     type table = (Data.artist, Cache.t) Table.t
     let is_same = false
-    let it = st.library
-    let tab = it.artists
+    let it = sec
+    let tab = sec.artists
+    let sec_opt = Some sec
     let focus st = State.focus_library st tab
-    let area = WindowUi.Library.View.Left.area
+    let area = SectionUi.View.Left.area
     let is_grid = false
     let line, page =
-      1, Ui.rich_table_page st.geometry.ui area WindowUi.Library.View.style
+      1, Ui.rich_table_page st.geometry.ui area SectionUi.View.style
     (*let deselect_other = ignore*)
-    let refresh_deps lib = Library.refresh_albums_tracks lib
+    let refresh_deps sec = Library.refresh_albums_tracks sec
 (*
     let modify_view =
       Option.map (fun (dir : dir) {f} ->
@@ -248,16 +273,18 @@ let artists_view (st : state) : view =
 
 let update_control (st : state) =
   if Control.switch_if_empty st.control (Playlist.current_opt st.playlist) then
-  (
-    Table.dirty st.library.tracks;  (* current song has changed *)
-    Table.dirty st.library.browser;
-  )
+    Library.dirty_all st.library  (* current song has changed *)
+
+let iter_visible_sections (st : state) f =
+  let lib = st.library in
+  let n = st.geometry.library_split - Bool.to_int st.geometry.log_shown in
+  for i = 0 to n - 1 do f lib.sections.(i) done
 
 
-let current_is_grid (st : state) =
-  match st.library.current with
+let current_is_grid (sec : section) =
+  match sec.current with
   | None -> false
-  | Some dir -> dir.view.tracks.shown = Some `Grid
+  | Some dir -> dir.view.(sec.index).tracks.shown = Some `Grid
 
 let drag (st : state) table_drag (module View : View) =
   let geo = st.geometry in
@@ -270,36 +297,40 @@ let drag_on_playlist (st : state) =
   if Geometry.playlist_shown st.geometry then
     drag st WindowUi.Playlist.drag (playlist_view st)
 
-let library_drag (st : state) (geo : Geometry.t) =
+let library_drag (st : state) (sec : section) =
   let (module WindowUi) = Option.get st.layout in
+  let (module SectionUi) = WindowUi.Library.sections.(sec.index) in
+  let geo = st.geometry in
   let drag, grid_drag =
-    WindowUi.Library.View.(
-      if geo.lower_shown then Lower.drag () else
-      if geo.right_shown then Right.drag () else
+    SectionUi.View.(
+      if geo.lower_shown.(sec.index) then Lower.drag () else
+      if geo.right_shown.(sec.index) then Right.drag () else
       Left.drag ()
     )
   in
-  if current_is_grid st then grid_drag else drag
+  if current_is_grid sec then grid_drag else drag
 
-let drag_on_tracks_error (st : state) =
-  let lib = st.library in
-  if Library.current_is_playlist lib then
+let drag_on_tracks_error (st : state) (sec : section) =
+  if Library.current_is_playlist sec then
   (
-    if lib.search.text <> "" then
-      Library.error lib "Playlist view is filtered by search"
-    else if Table.(has_selection lib.artists || has_selection lib.albums) then
-      Library.error lib "Playlist view is filtered by artist or album"
-    else
-      Library.error lib "Playlist view is not ordered"
+    let msg =
+      if sec.search.text <> "" then
+        "Playlist view is filtered by search"
+      else if Table.(has_selection sec.artists || has_selection sec.albums) then
+        "Playlist view is filtered by artist or album"
+      else
+        "Playlist view is not ordered"
+    in Library.error st.library (Some sec) msg 
   )
 
-let drag_on_tracks (st : state) =
+let drag_on_tracks (st : state) (sec : section) =
   if Geometry.library_shown st.geometry then
   (
-    if Library.current_is_plain_playlist st.library then
-      drag st (library_drag st st.geometry) (tracks_view st)
+    if Library.current_is_plain_playlist sec then
+      let (module WindowUi) = Option.get st.layout in
+      drag st (library_drag st sec) (tracks_view st sec)
     else
-      drag_on_tracks_error st
+      drag_on_tracks_error st sec
   )
 
 let drop (st : state) tracks table_mouse (module View : View) =
@@ -322,24 +353,93 @@ let drop_on_playlist (st : state) tracks =
   if Geometry.playlist_shown st.geometry then
     drop st tracks (WindowUi.Playlist.mouse [||]) (playlist_view st)
 
-let library_mouse (st : state) (geo : Geometry.t) =
+let library_mouse (st : state) (sec : section) =
   let (module WindowUi) = Option.get st.layout in
+  let (module SectionUi) = WindowUi.Library.sections.(sec.index) in
+  let geo = st.geometry in
   let mouse, grid_mouse =
-    WindowUi.Library.View.(
-      if geo.lower_shown then Lower.mouse () else
-      if geo.right_shown then Right.mouse () else
+    SectionUi.View.(
+      if geo.lower_shown.(sec.index) then Lower.mouse () else
+      if geo.right_shown.(sec.index) then Right.mouse () else
       Left.mouse ()
     )
   in
-  if current_is_grid st then grid_mouse else mouse [||]
+  if current_is_grid sec then grid_mouse else mouse [||]
 
-let drop_on_tracks (st : state) tracks =
+let drop_on_tracks (st : state) sec tracks =
   if Geometry.library_shown st.geometry
-  && Library.current_is_plain_playlist st.library then
-    drop st tracks (library_mouse st st.geometry) (tracks_view st)
+  && Library.current_is_plain_playlist sec then
+    drop st tracks (library_mouse st sec) (tracks_view st sec)
+
+let drag_on_browser (st : state) (sec : section) =
+  let geo = st.geometry in
+  if geo.library_shown then
+  (
+    let browser = sec.browser in
+    let (module WindowUi) = Option.get st.layout in
+    let (module SectionUi) = WindowUi.Library.sections.(sec.index) in
+
+    Option.iter (function
+      | (Some i, _)->
+        let dir = browser.entries.(i) in
+        if Data.is_playlist dir then
+        (
+          (* Drag over browser playlist entry: highlight target entry *)
+          Ui.delay geo.ui (fun () -> SectionUi.Browser.drag `Inside browser)
+        )
+      | _ -> ()
+    ) (SectionUi.Browser.mouse [||] browser)
+  )
+
+let drop_on_browser (st : state) (sec : section) tracks =
+  let geo = st.geometry in
+  if geo.library_shown then
+  (
+    let browser = sec.browser in
+    let (module WindowUi) = Option.get st.layout in
+    let (module SectionUi) = WindowUi.Library.sections.(sec.index) in
+
+    Option.iter (function
+      | (Some i, _) ->
+        let dir = browser.entries.(i) in
+        if Data.is_playlist dir then
+        (
+          (* Drop onto playlist browser entry: send tracks there *)
+          (* Since the dir might not be selected, and updating views is
+           * asynchronous, write to file directly *)
+          (try
+            let s = File.load `Bin dir.path in
+            let s' = Track.to_m3u (Array.append (Track.of_m3u s) tracks) in
+            File.save `Bin dir.path s'
+          with exn ->
+            Storage.log_exn "file" exn ("modifying playlist " ^ dir.path)
+          );
+          if Library.selected_dir sec = Some i then
+          (
+            Library.deselect_dir sec;  (* force reload *)
+            Library.select_dir sec i;
+            (*if st.playlist.table.focus then Library.deselect_all lib;*)
+            Library.refresh_artists_albums_tracks sec;
+          );
+        )
+      | _ -> ()
+    ) (SectionUi.Browser.mouse [||] browser)
+  )
+
+let drag_on_library (st : state) =
+  iter_visible_sections st (fun sec ->
+    drag_on_browser st sec;
+    drag_on_tracks st sec;
+  )
+
+let drop_on_library (st : state) tracks =
+  iter_visible_sections st (fun sec ->
+    drop_on_browser st sec tracks;
+    drop_on_tracks st sec tracks;
+  )
 
 
-let expand_paths (st : state) paths =
+let expand_paths (st : state) sec_opt paths =
   let tracks = ref [] in
   let add_track (track : Data.track) =
     tracks := track :: !tracks
@@ -351,7 +451,7 @@ let expand_paths (st : state) paths =
   let add_viewlist path =
     let s = File.load `Bin path in
     match Query.parse_query s with
-    | Error msg -> Library.error st.library msg
+    | Error msg -> Library.error st.library sec_opt msg
     | Ok query ->
       let _, _, tracks' =
         Query.exec query
@@ -379,13 +479,16 @@ let expand_paths (st : state) paths =
   List.iter add_path paths;
   Array.of_list (List.rev !tracks)
 
-let external_drop drop_on (st : state) (module View : View) =
+let external_drop drop_on (st : state) sec_opt (module View : View) =
   let dropped = Api.Files.dropped (Ui.window st.geometry.ui) in
   if dropped <> [] then
-    drop_on st (expand_paths st dropped)
+    drop_on st (expand_paths st sec_opt dropped)
 
-let external_drop_on_playlist st = external_drop drop_on_playlist st (playlist_view st)
-let external_drop_on_tracks st = external_drop drop_on_tracks st (tracks_view st)
+let external_drop_on_playlist st =
+  external_drop drop_on_playlist st None (playlist_view st)
+let external_drop_on_tracks st sec =
+  external_drop (fun st -> drop_on_tracks st sec) st (Some sec)
+    (tracks_view st sec)
 
 
 type queue_mode = [`Jump | `Queue | `QueueAndJump | `Replace]
@@ -437,15 +540,14 @@ let queue_on_playlist' (st : state) (tracks : Data.track array) mode =
       );
       jump 0;
     );
-    Table.dirty st.library.tracks;  (* current song has changed *)
-    Table.dirty st.library.browser;
+    Library.dirty_all st.library;  (* current song has changed *)
   )
 
 let queue_on_playlist st tracks mode =
   queue_on_playlist' st (Track.copy_array tracks) mode
 
 let external_queue_on_playlist st paths mode =
-  queue_on_playlist' st (expand_paths st paths) mode
+  queue_on_playlist' st (expand_paths st None paths) mode
 
 
 let set_drop_cursor (st : state) outside =
@@ -455,20 +557,21 @@ let set_drop_cursor (st : state) outside =
   let lib = st.library in
   let (module WindowUi) = Option.get st.layout in
   let droppable =
-    Geometry.playlist_shown geo &&
+    Geometry.playlist_shown geo && (
       (* over playlist *)
       WindowUi.Playlist.mouse [||] pl.table <> None
-    ||
-    Geometry.library_shown geo && (
+    ) ||
+    Geometry.library_shown geo && Array.exists (fun (sec : section) ->
+      let (module SectionUi) = WindowUi.Library.sections.(sec.index) in
       (* over editable library playlist view? *)
-      Library.current_is_plain_playlist lib &&
-        library_mouse st geo lib.tracks <> None
+      Library.current_is_plain_playlist sec &&
+        library_mouse st sec sec.tracks <> None
       ||
       (* over browser entry that is a playlist? *)
-      match WindowUi.Library.Browser.mouse [||] lib.browser with
-      | Some (Some i, _) -> Data.is_playlist lib.browser.entries.(i)
+      match SectionUi.Browser.mouse [||] sec.browser with
+      | Some (Some i, _) -> Data.is_playlist sec.browser.entries.(i)
       | _ -> false
-    )
+    ) lib.sections
   in
   Api.Mouse.set_cursor win (if droppable then `Point else `Blocked);
   if outside then
@@ -570,7 +673,7 @@ let error_flash (st : state) =
   let (module WindowUi) = Option.get st.layout in
   WindowUi.Library.Log.error_box ()
 
-let modify ops (st : state) dir on_start on_pl on_pick menu =
+let modify ops (st : state) sec_opt dir on_start on_pl on_pick menu =
   ignore (Domain.spawn (fun () ->
     let modifications = ref Map.empty in
     let started = ref None in
@@ -662,6 +765,11 @@ let modify ops (st : state) dir on_start on_pl on_pick menu =
     let close b (log : Log.t) =
       st.geometry.repair_log_columns <- mk_columns (Iarray.map fst log.columns);
       Library.end_log st.library;
+      st.geometry.log_shown <- false;
+(*
+      if st.geometry.library_split = Library.max_sections then
+        library_split st (Library.max_sections - 1);
+*)
       ops.final b;
     in
 
@@ -723,9 +831,10 @@ let modify ops (st : state) dir on_start on_pl on_pick menu =
                 Table.deselect_all log.table;
                 let dir_opt = Library.find_dir lib pl in
                 Option.iter (fun dir ->
-                  Library.fold_dir lib dir false;
-                  Option.iter (Library.select_dir lib)
-                    (Library.find_entry_dir lib dir);
+                  let sec = Option.value sec_opt ~default: lib.sections.(0) in
+                  Library.fold_dir sec dir false;
+                  Option.iter (Library.select_dir sec)
+                    (Library.find_entry_dir sec dir);
                 ) dir_opt;
                 close false log;
               );
@@ -733,13 +842,17 @@ let modify ops (st : state) dir on_start on_pl on_pick menu =
             |];
             Iarray.init (Iarray.length lib.root.children + 1) (fun k ->
               let dir =
-                if k = 0 then lib.root else Iarray.get lib.root.children (k - 1) in
+                if k = 0 then lib.root else
+                Iarray.get lib.root.children (k - 1)
+              in
               `Entry (c, "Search in " ^ dir.name, Layout.KeyBind.na, true),
               fun () ->
                 Table.deselect_all log.table;
-                Option.iter (Library.select_dir lib)
-                  (Library.find_entry_dir lib dir);
-                Library.set_search lib (String.concat " " (List.map Query.quote search));
+                let sec = Option.value sec_opt ~default: lib.sections.(0) in
+                Option.iter (Library.select_dir sec)
+                  (Library.find_entry_dir sec dir);
+                Library.set_search sec
+                  (String.concat " " (List.map Query.quote search));
                 close false log;
             );
             match web_search_entries st search with
@@ -749,7 +862,21 @@ let modify ops (st : state) dir on_start on_pl on_pick menu =
         ) j_opt
       )
     in
+
     Library.start_log st.library log;
+    st.geometry.log_shown <- true;
+(*
+    if st.geometry.library_split < Library.max_sections then
+      library_split st (st.geometry.library_split + 1);
+*)
+    let log_sec = st.library.sections.(st.geometry.library_split - 1) in
+    Option.iter (fun dir ->
+      Option.iter (fun parent ->
+        Library.fold_dir log_sec parent false;
+        Option.iter (Library.select_dir log_sec)
+          (Library.find_entry_dir log_sec dir);
+      ) (Library.find_parent st.library dir)
+    ) (Library.find_dir st.library (ops.dir_path dir));
 
 (*
     let rec playlist_names (dir : dir) =
@@ -790,26 +917,26 @@ let modify ops (st : state) dir on_start on_pl on_pick menu =
       ready := true;
       if !modifications = Map.empty then
       (
-        log.info <- "No playlist repairs needed or possible";
-        Library.error st.library "";
+        log.info <- "No playlist repairs applicable";
+        Library.error st.library (Some log_sec) "";
       )
       else
       (
         log.on_completion <- (fun log ->
           log.completed <- false;
-          Library.error st.library "";
+          Library.error st.library (Some log_sec) "";
           (try
             Map.iter (fun path (dir, items, items') ->
               if log.cancel then raise Cancel;
               protect path (fun () -> ops.save dir items items');
             ) !modifications;
           with Cancel ->
-            Library.error st.library "Playlist repairs aborted"
+            Library.error st.library (Some log_sec) "Playlist repairs aborted"
           );
 
           close true log;
 
-          (*Library.refresh_artists_albums_tracks st.library;*)
+          (*Option.iter Library.refresh_artists_albums_tracks sec_opt;*)
           let path = ops.dir_path dir in
           if path <> "" then
           (
@@ -820,14 +947,15 @@ let modify ops (st : state) dir on_start on_pl on_pick menu =
         );
         log.completed <- true;
       )
-    with Cancel -> Library.error st.library "Playlist repairs aborted"
+    with Cancel ->
+      Library.error st.library (Some log_sec) "Playlist repairs aborted"
   ))
 
-let modify_simple f ops (st : state) dir =
+let modify_simple f ops (st : state) sec dir =
   let count = ref 0 in
-  modify ops st dir
+  modify ops st sec dir
     ignore  (* on_start *)
-    (fun logops () path items ->  (* on_pl *)
+    (fun (logops : _ log_extend_ops) () path items ->  (* on_pl *)
       let old_count = !count in
       let items' =
         ops.mapi_items (fun i item ->
@@ -853,13 +981,13 @@ let modify_driveless st = modify_simple M3u.driveless_path st
 let modify_portable st =
   modify_simple (fun dir path -> M3u.portable_path (M3u.relative_path dir path)) st
 
-let modify_repair ops (st : state) dir =
+let modify_repair ops (st : state) sec dir =
   let success, fail, fuzzy = ref 0, ref 0, ref 0 in
   let info () =
     let ss =
-      (if !success = 0 then [] else [fmt "%d entries can be repaired" !success]) @
-      (if !fail = 0 then [] else [fmt "%d entries not found" !fail]) @
-      (if !fuzzy = 0 then [] else [fmt "%d entries ambiguous or skipped" !fuzzy])
+      (if !success = 0 then [] else [fmt "%d entries repairable" !success]) @
+      (if !fuzzy = 0 then [] else [fmt "%d entries unresolved" !fuzzy]) @
+      (if !fail = 0 then [] else [fmt "%d entries not found" !fail])
     in String.concat ", " ss
   in
   let unpick logops _map _base_path item item_path =
@@ -886,7 +1014,7 @@ let modify_repair ops (st : state) dir =
       pick logops map base_path item item_path item_path'
     )
   in
-  modify ops st dir
+  modify ops st sec dir
     (fun log ->  (* on_start *)
       let map = Library.repair_map st.library (fun _ ->
         if log.cancel then raise Cancel;
@@ -954,7 +1082,7 @@ let modify_repair ops (st : state) dir =
     )
 
 
-let modify_dir modify editable st dir =
+let modify_dir modify editable st sec dir =
   modify
   {
     iter_dir = Data.iter_dir;
@@ -971,7 +1099,7 @@ let modify_dir modify editable st dir =
     set_item_path = (fun (item : M3u.item) path -> {item with path});
     set_item = (fun (item : M3u.item) track -> {item with path = track.path});
     final = ignore;
-  } st dir
+  } st sec dir
 
 let absolute_dir = modify_dir modify_absolute false
 let relative_dir = modify_dir modify_relative false
@@ -979,7 +1107,7 @@ let driveless_dir = modify_dir modify_driveless false
 let portable_dir = modify_dir modify_portable false
 let repair_dir = modify_dir modify_repair true
 
-let modify_view modify editable (st : state) view all =
+let modify_view modify editable (st : state) (module View : View) all =
   let lib_shown = Geometry.library_shown st.geometry in
   if not lib_shown then Run_control.toggle_library st;
   modify
@@ -1005,14 +1133,13 @@ let modify_view modify editable (st : state) view all =
     set_item = (fun (track : Data.track) track' -> {track' with pos = track.pos});
     final = (fun b ->
       if b && not lib_shown then Run_control.toggle_library st;
-      let (module View : View) = view in
       View.focus st;
       let tab = View.(table it) in
       Option.iter (fun i ->
         Table.adjust_vscroll tab i View.line View.page;
       ) (Table.first_selected tab)
     );
-  } st view
+  } st View.sec_opt (module View : View)
 
 let absolute_view = modify_view modify_absolute false
 let relative_view = modify_view modify_relative false
@@ -1027,34 +1154,40 @@ let rec array_existsi f a = array_existsi' f a 0
 and array_existsi' f a i =
   i <> Array.length a && (f i a.(i) || array_existsi' f a (i + 1))
 
-let visible_pl (st : state) =
+let visible_pl (st : state) (module View : View) =
   Geometry.playlist_shown st.geometry
-let visible_lib (st : state) =
-  Geometry.library_shown st.geometry && st.library.log = None
-let visible_both st =
-  visible_pl st && visible_lib st
+let visible_lib (st : state) (module View : View) =
+  Geometry.library_shown st.geometry &&
+  Option.exists (fun (sec : section) ->
+    sec.index < st.geometry.library_split - Bool.to_int st.geometry.log_shown
+  ) View.sec_opt
+let visible_both (st : state) view =
+  visible_pl st view && visible_lib st view
 
 let accessible_pl st (module View : View) =
-  visible_pl st && View.(table it) == st.playlist.table
+  visible_pl st (module View) && View.(table it) == st.playlist.table
 let accessible_lib st (module View : View) =
-  visible_lib st && View.(table it) != st.playlist.table &&
-  st.library.current <> None
+  visible_lib st (module View) && View.(table it) != st.playlist.table &&
+  Option.exists (fun (sec : section) -> sec.current <> None) View.sec_opt
 let accessible st view =
   accessible_pl st view || accessible_lib st view
 
 let editable_pl st view =
   accessible_pl st view
-let editable_lib st view =
-  accessible_lib st view && Library.current_is_playlist st.library
+let editable_lib st (module View : View) =
+  accessible_lib st (module View) &&
+  Option.exists (Library.current_is_playlist) View.sec_opt
 let editable st view =
   accessible_pl st view || editable_lib st view
 
-let all_editable st view =
-  editable_pl st view ||
-  editable_lib st view &&
-  not (Table.has_selection st.library.artists) &&
-  not (Table.has_selection st.library.albums) &&
-  st.library.search.text = ""
+let all_editable st (module View : View) =
+  editable_pl st (module View) ||
+  editable_lib st (module View) &&
+  Option.exists (fun (sec : section) ->
+    not (Table.has_selection sec.artists) &&
+    not (Table.has_selection sec.albums) &&
+    sec.search.text = ""
+  ) View.sec_opt
 
 
 let adjust_vscroll st (module View : View) =
@@ -1194,8 +1327,7 @@ let load (st : state) (module View : View) =
     (
       Control.switch st.control tracks.(0);
       Control.play st.control;
-      Table.dirty st.library.tracks;
-      Table.dirty st.library.browser;
+      Library.dirty_all st.library;
     )
   )
 
@@ -1222,48 +1354,54 @@ let save_sel_avail (st : state) (module View : View) =
 let save_sel (st : state) (module View : View) =
   save_tracks st View.(selected it)
 
-let save_view_avail (st : state) view =
-  save_avail st view && not st.playlist.table.focus &&
-  ( st.library.search.text <> "" ||
-    Table.num_selected st.library.artists > 0 ||
-    Table.num_selected st.library.albums > 0 )
-let save_view (st : state) _view =
-  Option.iter (fun dir ->
-    let m3v = Library.make_viewlist st.library dir ^ "\n" in
-    Run_filesel.filesel st `File `Write "" ".m3v" (fun path ->
-      File.save `Bin path m3v
-    )
-  ) st.library.current
+let save_view_avail (st : state) (module View : View) =
+  save_avail st (module View) && not st.playlist.table.focus &&
+  Option.exists (fun (sec : section) ->
+    sec.search.text <> "" ||
+    Table.num_selected sec.artists > 0 ||
+    Table.num_selected sec.albums > 0
+  ) View.sec_opt
+let save_view (st : state) (module View : View) =
+  Option.iter (fun (sec : section) ->
+    Option.iter (fun dir ->
+      let m3v = Library.make_viewlist sec dir ^ "\n" in
+      Run_filesel.filesel st `File `Write "" ".m3v" (fun path ->
+       File.save `Bin path m3v
+      ) 
+    ) sec.current
+  ) View.sec_opt
 
 
-let queue_avail (st : state) _view =
-  visible_both st && Library.length st.library > 0
+let queue_avail (st : state) (module View : View) =
+  visible_both st (module View) &&
+  Option.exists (fun sec -> Library.length sec > 0) View.sec_opt
 let queue (st : state) (module View : View) replace =
-  let lib = st.library in
-  let tracks = Library.(if has_selection lib then selected else tracks) lib in
+  let sec = Option.get View.sec_opt in
+  let tracks = Library.(if has_selection sec then selected else tracks) sec in
   Playlist.(if replace then replace_all else append) st.playlist
     (Track.copy_array tracks);
   (*if not st.playlist.table.focus then Playlist.deselect_all st.playlist;*)
   ignore (Control.switch_if_empty st.control (Some tracks.(0)))
 
-let inherit_avail (st : state) _view =
-  visible_both st &&
-  Library.current_is_shown_playlist st.library &&
+let inherit_avail (st : state) (module View : View) =
+  visible_both st (module View) &&
+  Option.exists Library.current_is_shown_playlist View.sec_opt &&
   Playlist.length st.playlist > 0
 let inherit_ (st : state) (module View : View) replace =
-  if Library.current_is_shown_playlist st.library then
+  let sec = Option.get View.sec_opt in
+  if Library.current_is_shown_playlist sec then
   (
     let pl = st.playlist in
     let tracks = Playlist.(if has_selection pl then selected else tracks) pl in
-    Library.(if replace then replace_all else append) st.library
+    Library.(if replace then replace_all else append) sec
       (Track.copy_array tracks);
     (*if not st.library.tracks.focus then Library.deselect_all st.library;*)
-    Library.clear_search st.library;
+    Library.clear_search sec;
   )
 
 let export_avail st (module View : View) =
   accessible st (module View) && View.(length it > 0)
-let export with_pos st tracks =
+let export with_pos st (module View : View) tracks =
   let paths = Array.map (fun (track : Data.track) -> track.path) tracks in
   Run_filesel.filesel st `Dir `Write "" "" (fun dir_path ->
     Domain.spawn (fun () ->
@@ -1273,7 +1411,8 @@ let export with_pos st tracks =
         let dst = File.(dir_path // pos ^ name src) in
         try File.copy src dst with (Sys_error _ | Unix.Unix_error _) as exn ->
           Storage.log_exn "file" exn ("while exporting " ^ dst);
-          Library.error st.library ("Write error exporting file " ^ dst);
+          Library.error st.library View.sec_opt
+            ("Write error exporting file " ^ dst);
       ) paths
     ) |> ignore
   )
@@ -1315,36 +1454,42 @@ let tag (st : state) tracks _additive =
   ) |> ignore
 
 
-let search_avail st =
+let search_avail st _view =
   true
 
-let search (st : state) =
-  if not st.geometry.library_shown then Run_control.toggle_library st;
-  State.focus_edit st st.library.search
+let search (st : state) _view =
+  if not st.geometry.library_shown then
+    Run_control.toggle_library st
+  else if st.geometry.library_split = 1 && st.geometry.log_shown then
+    library_split st 2;
+  State.focus_edit st st.library.sections.(0).search
 
-let search_for_avail st =
-  search_avail st
+let search_for_avail st view =
+  search_avail st view
 
-let search_for (st : state) ss =
-  if not st.geometry.library_shown then Run_control.toggle_library st;
+let search_for (st : state) _view ss =
+  if not st.geometry.library_shown then
+    Run_control.toggle_library st
+  else if st.geometry.library_split = 1 && st.geometry.log_shown then
+    library_split st 2;
   let s = String.concat " " (List.map Query.quote ss) in
-  Library.set_search st.library s
+  Library.set_search st.library.sections.(0) s
 
 
 let select_all_avail _st (module View : View) =
   View.(Select.(num_selected tab < length tab))
 let select_all (st : state) (module View : View) =
-  View.(Select.select_all tab; refresh_deps st.library)
+  View.(Select.select_all tab; refresh_deps it)
 
 let select_none_avail _st (module View : View) =
   View.(Select.num_selected tab > 0)
 let select_none (st : state) (module View : View) =
-  View.(Select.deselect_all tab; refresh_deps st.library)
+  View.(Select.deselect_all tab; refresh_deps it)
 
 let select_invert_avail _st (module View : View) =
   View.(Select.num_selected tab > 0)
 let select_invert (st : state) (module View : View) =
-  View.(Select.select_invert tab; refresh_deps st.library)
+  View.(Select.select_invert tab; refresh_deps it)
 
 
 (* Initiate Menus *)
@@ -1386,10 +1531,12 @@ let tag_button (st : state) view =
   tag st (get_tracks ()) (not all)
 
 let list_menu (st : state) view cell_searches row_searches =
-  let geo = st.geometry in
-  let (module WindowUi) = Option.get st.layout in
-  let module CopyUi = WindowUi.Library.Copy in
   let module View = (val view : View) in
+  let geo = st.geometry in
+  let sec = Option.get View.sec_opt in
+  let (module WindowUi) = Option.get st.layout in
+  let (module SectionUi) = WindowUi.Library.sections.(sec.index) in
+  let module CopyUi = SectionUi.Copy in
 
   let c = Ui.text_color geo.ui in
   let all, quant, get_tracks = subject_tracks view in
@@ -1415,14 +1562,14 @@ let list_menu (st : state) view cell_searches row_searches =
       `Entry (c, "Invert Selection", Layout.KeyBind.invert, select_invert_avail st view),
         (fun () -> select_invert st view);
       `Separator, ignore;
-      `Entry (c, "Search...", Layout.KeyBind.search, search_avail st),
-        (fun () -> search st);
+      `Entry (c, "Search...", Layout.KeyBind.search, search_avail st view),
+        (fun () -> search st view);
     |];
-    if cell_searches = [] || not (search_for_avail st) then [||] else
+    if cell_searches = [] || not (search_for_avail st view) then [||] else
     [|
        let s = String.concat " " (List.map (fun s -> "\"" ^ s ^ "\"") cell_searches) in
-      `Entry (c, "Search for " ^ s, Layout.KeyBind.na, search_for_avail st),
-        (fun () -> search_for st cell_searches)
+      `Entry (c, "Search for " ^ s, Layout.KeyBind.na, search_for_avail st view),
+        (fun () -> search_for st view cell_searches)
     |];
     web_search_entries st row_searches;
     [|
@@ -1451,10 +1598,12 @@ let list_menu (st : state) view cell_searches row_searches =
   ])
 
 let edit_menu (st : state) view cell_searches row_searches pos_opt =
+  let module View = (val view : View) in
   let geo = st.geometry in
+  let sec = Option.get View.sec_opt in
   let (module WindowUi) = Option.get st.layout in
-  let module CopyUi = WindowUi.Library.Copy in
-  let module View = (val view : View) in 
+  let (module SectionUi) = WindowUi.Library.sections.(sec.index) in
+  let module CopyUi = SectionUi.Copy in
 
   let pos = Option.value pos_opt ~default: View.(length it) in
   let c = Ui.text_color geo.ui in
@@ -1514,11 +1663,11 @@ let edit_menu (st : state) view cell_searches row_searches pos_opt =
         (fun () -> redo st view);
       `Separator, ignore;
     |];
-    (if cell_searches = [] || not (search_for_avail st) then [||] else
+    (if cell_searches = [] || not (search_for_avail st view) then [||] else
       let s = String.concat " " (List.map (fun s -> "\"" ^ s ^ "\"") cell_searches) in
       [|
-        `Entry (c, "Search for " ^ s, Layout.KeyBind.na, search_for_avail st),
-          (fun () -> search_for st cell_searches);
+        `Entry (c, "Search for " ^ s, Layout.KeyBind.na, search_for_avail st view),
+          (fun () -> search_for st view cell_searches);
       |]
     );
     web_searches;
@@ -1552,9 +1701,9 @@ let edit_menu (st : state) view cell_searches row_searches pos_opt =
     [|
       `Separator, ignore;
       `Entry (c, "Export" ^ quant ^ " Files...", Layout.KeyBind.export, export_avail st view),
-        (fun () -> export false st (get_tracks ()));
+        (fun () -> export false st view (get_tracks ()));
       `Entry (c, "Export" ^ quant ^ " Files with Position...", Layout.KeyBind.export, export_avail st view),
-        (fun () -> export true st (get_tracks ()));
+        (fun () -> export true st view (get_tracks ()));
     |];
 (*
     if View.modify_view = None then [||] else
@@ -1584,25 +1733,28 @@ let run_edit_panel (st : state) =
   let (module WindowUi) = Option.get st.layout in
   let module EditUi = WindowUi.Playlist.Edit in
 
-  let lib_shows_tracks =
-    match lib.current with
-    | None -> false
-    | Some dir -> dir.view.tracks.shown <> None
+  let sec_opt =
+    List.find_opt (fun (sec : section) ->
+      Option.exists (fun (dir : dir) ->
+        dir.view.(sec.index).tracks.shown <> None
+      ) sec.current &&
+      sec.tracks.focus || sec.albums.focus || sec.artists.focus ||
+      sec.browser.focus || sec.search.focus
+    ) (Array.to_list (Array.sub lib.sections 0 geo.library_split))
   in
   let pl_focus = pl.table.focus in
-  let lib_focus =
-    lib.tracks.focus || lib.albums.focus || lib.artists.focus ||
-    lib.browser.focus || lib.search.focus
-  in
-  let focus = pl_focus || lib_focus && lib_shows_tracks in
+  let lib_focus = sec_opt <> None in
+  let focus = pl_focus || lib_focus in
 
   assert (not (pl_focus && lib_focus));
   assert (Geometry.playlist_shown geo || not pl_focus);
   assert (Geometry.library_shown geo || not lib_focus);
 
-  let playlist = playlist_view st in
-  let library = tracks_view st in
-  let view = if pl_focus then playlist else library in
+  let view =
+    match sec_opt with
+    | Some sec -> tracks_view st sec
+    | None -> playlist_view st
+  in
   let module View = (val view) in
 
   let active_if avail = if focus && avail st view then Some false else None in
@@ -1725,27 +1877,28 @@ let run_edit_panel (st : state) =
       save_view st view
   );
 
-  if Geometry.library_shown geo then
+  let (module SectionUi) = WindowUi.Library.sections.(geo.library_split - 1) in
+  if SectionUi.Copy.shown then
   (
     (* Append Library button *)
-    if WindowUi.Library.Copy.Button.append_lib (active_if inherit_avail) then
+    if SectionUi.Copy.Button.append_lib (active_if inherit_avail) then
     (
       (* (Double) Click on Inherit button: copy tracks from playlist *)
       inherit_ st view (Api.Mouse.is_double_click `Left)
     )
-    else if WindowUi.Library.Copy.Button.replace_lib (inherit_avail st view) then
+    else if SectionUi.Copy.Button.replace_lib (inherit_avail st view) then
     (
       (* Click on secondary Inherit button: replace tracks from playlist *)
       inherit_ st view true
     );
 
     (* Append Playlist button *)
-    if WindowUi.Library.Copy.Button.append_pl (active_if queue_avail) then
+    if SectionUi.Copy.Button.append_pl (active_if queue_avail) then
     (
       (* (Double) Click on Queue button: copy tracks to playlist *)
       queue st view (Api.Mouse.is_double_click `Left)
     )
-    else if WindowUi.Library.Copy.Button.replace_pl (queue_avail st view) then
+    else if SectionUi.Copy.Button.replace_pl (queue_avail st view) then
     (
       (* Click on secondary Queue button: replace tracks in playlist *)
       queue st view true

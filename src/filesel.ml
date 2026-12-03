@@ -86,6 +86,10 @@ let refresh_dirs fs =
   Table.adjust_vscroll fs.files
     (Option.value (Table.first_selected fs.files) ~default: 0) 1 4
 
+let dirty_all fs =
+  Table.dirty fs.dirs;
+  Table.dirty fs.files
+
 
 (* Constructor *)
 

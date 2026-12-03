@@ -74,6 +74,8 @@ val refresh_files : t -> unit
 val refresh_dirs : t -> unit
 val refresh_roots : t -> unit
 
+val dirty_all : t -> unit
+
 
 (* Navigation *)
 

@@ -30,10 +30,14 @@ sig
   val list : ('a -> t) -> 'a list -> t
   val array : ('a -> t) -> 'a array -> t
   val iarray : ('a -> t) -> 'a iarray -> t
-  val map : ('a -> t) -> (string * 'a) list -> t
+  val list_i : (int -> 'a -> t) -> 'a list -> t
+  val array_i : (int -> 'a -> t) -> 'a array -> t
+  val iarray_i : (int -> 'a -> t) -> 'a iarray -> t
   val tuple : ('a -> t list) -> 'a -> t
   val pair : ('a1 -> t) -> ('a2 -> t) -> 'a1 * 'a2 -> t
   val triple : ('a1 -> t) -> ('a2 -> t) -> ('a3 -> t) -> 'a1 * 'a2 * 'a3 -> t
+  val map : ('a -> t) -> (string * 'a) list -> t
+  val map_i : (string -> 'a -> t) -> (string * 'a) list -> t
   val record : ('a -> (string * t) list) -> 'a -> t
   val variant : ('a -> string * t) -> 'a -> t
   val transform : ('a -> t) -> ('b -> 'a) -> 'b -> t
@@ -57,10 +61,14 @@ sig
   val list : (t -> 'a) -> t -> 'a list
   val array : (t -> 'a) -> t -> 'a array
   val iarray : (t -> 'a) -> t -> 'a iarray
+  val list_i : (int -> t -> 'a) -> t -> 'a list
+  val array_i : (int -> t -> 'a) -> t -> 'a array
+  val iarray_i : (int -> t -> 'a) -> t -> 'a iarray
   val tuple : (t list -> 'a) -> t -> 'a
   val pair : (t -> 'a1) -> (t -> 'a2) -> t -> 'a1 * 'a2
   val triple : (t -> 'a1) -> (t -> 'a2) -> (t -> 'a3) -> t -> 'a1 * 'a2 * 'a3
   val map : (t -> 'a) -> t -> (string * 'a) list
+  val map_i : (string -> t -> 'a) -> t -> (string * 'a) list
   val record : ((string * t) list -> 'a) -> t -> 'a
   val ($) : (string * t) list -> string -> t
   val ($?) : (string * t) list -> string -> t option

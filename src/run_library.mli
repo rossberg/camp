@@ -5,8 +5,6 @@ type state = State.t
 (* Runner *)
 
 val run : State.t -> unit
+val adjust : State.t -> unit
 
-(* Drag & Drop *)
-
-val drag_on_browser : State.t -> unit
-val drop_on_browser : State.t -> Data.track array -> unit
+val error_flash : State.t -> unit

@@ -206,6 +206,9 @@ and run' (st : state) (x, y, w, h as r) =
   );
   Ui.start geo.ui r;
 
+  (* Adjust views *)
+  Run_library.adjust st;
+
   let module WindowUi = Layout.Window (struct let it = geo end) in
   st.layout <- Some (module WindowUi);
 
@@ -442,12 +445,14 @@ and run' (st : state) (x, y, w, h as r) =
 
         if !App.debug_layout then
         (
+          let split xs =
+            String.concat ":" (Array.to_list (Array.map string_of_int xs)) in
           Printf.eprintf
-            "  [run.geo set] win=%d,%d ctl=%d,%d ext=%d,%d bw=%d vw=%d\n%!"
+            "  [run.geo set] win=%d,%d ctl=%d,%d ext=%d,%d bw=%d vw=%s\n%!"
             (w + dw') (h + dh')
             geo.control_width geo.control_height
             geo.extension_width geo.extension_height
-            geo.browser_width geo.left_width;
+            geo.browser_width (split geo.left_widths);
           Printf.eprintf
             "  [run.geo min] win=%d,%d ctl=%d,%d ext=%d,%d bw=%d vw=%d\n%!"
             (Geometry.win_min_w geo flex_ctl_w flex_ctl_h)

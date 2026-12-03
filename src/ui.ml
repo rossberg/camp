@@ -218,6 +218,7 @@ let dim ui (p, x, y, w, h) =
     let ww, wh = size ui in 0, 0, ww, wh
   in
   let x', y', w', h' = rel_rect (pw, ph) (x, y, w, h) in
+  assert (w' * h' > 0);
   px + x', py + y', w', h'
 
 let mouse_inside ui r =
@@ -2385,6 +2386,7 @@ let browser ui owner area sty (tab : _ Table.t) pp_entry active =
   (match rich_table ui owner area sty cols None tab pp_row with
   | `None -> `None
   | `Scroll -> `Scroll
+  | `Menu (i, _) -> `Menu (i, None)
 
   | _ when not active ->
     Table.reset_selected tab selected;  (* override *)
@@ -2394,7 +2396,6 @@ let browser ui owner area sty (tab : _ Table.t) pp_entry active =
   | `Drag (i, motion, traj) -> `Drag (i, motion, traj)
   | `Drop -> `Drop
   | `Abort -> `Abort
-  | `Menu (i, _) -> `Menu (i, None)
   | `Sort _ | `Resize _ | `Reorder _ | `HeadMenu _ -> assert false
 
   | `Select ->

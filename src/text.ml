@@ -197,10 +197,14 @@ struct
   let list f xs = let us = List.map f xs in Brack (us, is_short us)
   let array f xs = list f (Array.to_list xs)
   let iarray f xs = list f (Iarray.to_list xs)
+  let list_i f xs = let us = List.mapi f xs in Brack (us, is_short us)
+  let array_i f xs = list_i f (Array.to_list xs)
+  let iarray_i f xs = list_i f (Iarray.to_list xs)
   let tuple f x = list Fun.id (f x)
   let pair f1 f2 = tuple (fun (x1, x2) -> [f1 x1; f2 x2])
   let triple f1 f2 f3 = tuple (fun (x1, x2, x3) -> [f1 x1; f2 x2; f3 x3])
   let map f xys = let lus = List.map (fun (x, y) -> string x, f y) xys in Brace (lus, is_short (List.map snd lus))
+  let map_i f xys = let lus = List.map (fun (x, y) -> string x, f x y) xys in Brace (lus, is_short (List.map snd lus))
   let record f x = map Fun.id (f x)
   let variant f x =
     let l, t = f x in
@@ -268,6 +272,14 @@ struct
 
   let iarray f u = Iarray.of_list (list f u)
 
+  let list_i f = function
+    | Brack (us, _) -> List.mapi f us
+    | _ -> raise Type_error
+
+  let array_i f u = Array.of_list (list_i f u)
+
+  let iarray_i f u = Iarray.of_list (list_i f u)
+
   let tuple f u = f (list Fun.id u)
 
   let pair f1 f2 =
@@ -284,6 +296,10 @@ struct
 
   let map f = function
     | Brace (lus, _) -> List.map (fun (l, u) -> string l, f u) lus
+    | _ -> raise Type_error
+
+  let map_i f = function
+    | Brace (lus, _) -> List.map (fun (l, u) -> let s = string l in s, f s u) lus
     | _ -> raise Type_error
 
   let record f u = f (map Fun.id u)
