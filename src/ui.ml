@@ -190,7 +190,7 @@ let pane ui owner r =
   (
     let z = 0, 0, 0, 0 in
     ui.panes <-
-      Array.init (2 * p) (fun i -> if p < n then ui.panes.(p) else z, z);
+      Array.init (2 * p) (fun i -> if i < n then ui.panes.(i) else z, z);
   );
   ui.panes.(p) <- r, r';
 
