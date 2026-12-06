@@ -1,8 +1,8 @@
 === 0.9.9 (WIP) ===
 
 TODO for split:
+* don't de/select on browser right-click
 * dividers
-* open/close non-bottom section
 * upper view height invariant violation (open/close sections a few times)
 * busy spins not updating
 * drag & drop on log

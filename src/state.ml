@@ -213,7 +213,7 @@ let ok' st =
   check "playlist empty when no current track"
     (st.control.current <> None || st.playlist.table.entries = [||]) @
   check "log set when shown"
-    (st.geometry.log_shown = (st.library.log <> None)) @
+    ((st.geometry.log_shown <> None) = (st.library.log <> None)) @
   check "file selection with op"
     (st.geometry.filesel_shown = (st.filesel.op <> None)) @
   check "popup modal"

@@ -22,11 +22,10 @@ module Map = Map.Make(String)
 
 (* Commands *)
 
-let view_sections (st : state) =
-  st.geometry.library_split - Bool.to_int st.geometry.log_shown
-
 let iter_visible_sections (st : state) f =
-  for i = 0 to st.geometry.library_split - 1 do f st.library.sections.(i) done
+  for i = 0 to st.geometry.library_split - 1 do
+    f st.library.sections.(i)
+  done
 
 
 let error_flash (st : state) =
@@ -188,18 +187,20 @@ let create_viewlist (st : state) (sec : section) =
   ) sec.current
 
 
+let search_section (st : state) (sec : section) =
+  if st.geometry.library_split = 1 && st.geometry.log_shown <> None then
+    Run_view.library_split st 0;
+  if st.geometry.log_shown <> Some sec.index then
+    sec
+  else
+    st.library.sections.(0)
+
 let search_avail _st _sec =
   true
 
 let search (st : state) (sec : section) =
-  let i =
-    if sec.index < view_sections st then sec.index else
-    (
-      if sec.index = 0 then Run_view.library_split st 2;
-      0
-    )
-  in
-  State.focus_edit st st.library.sections.(i).search
+  let sec' = search_section st sec in
+  State.focus_edit st sec'.search
 
 
 let copy_view_avail _st (sec : section) =
@@ -254,7 +255,7 @@ let copy_view (st : state) (parent : dir) =
 
 
 let playlists_avail (st : state) (sec : section) =
-  sec.index < view_sections st &&
+  st.geometry.log_shown <> Some sec.index &&
   match sec.current with
   | None -> false
   | Some dir -> Data.exists_dir Data.is_playlist dir
@@ -324,7 +325,7 @@ let run_browser (st : state) (sec : section) =
   in
 
   let dir = Library.selected_dir sec in
-  let active = sec.index < view_sections st in
+  let active = geo.log_shown <> Some sec.index in
   (match BrowserUi.table browser pp_entry active with
   | `None | `Scroll | `Move _ | `Abort -> ()
 
@@ -519,25 +520,25 @@ let run_browser (st : state) (sec : section) =
       if Library.max_sections = 1 then [||] else
       if Library.max_sections = 2 then
       [|
-        if sec.index = 0 then
-          `Entry (c, "Split Browser", Layout.KeyBind.na, geo.library_split = 1),
-            (fun () -> Run_view.library_split st 2)
+        if geo.library_split = 1 then
+          `Entry (c, "Split Browser", Layout.KeyBind.na, true),
+            (fun () -> Run_view.library_split st 1)
         else
-          `Entry (c, "Close Browser", Layout.KeyBind.na, true),
-            (fun () -> Run_view.library_split st 1);
+          `Entry (c, "Close Browser", Layout.KeyBind.na, 
+            geo.log_shown <> Some sec.index),
+            (fun () -> Run_view.library_join st sec.index);
       |]
       else
       [|
         `Entry (c, "Split Browser", Layout.KeyBind.na,
-          sec.index = geo.library_split - 1 &&
-            geo.library_split < Library.max_sections),
-          (fun () -> Run_view.library_split st (geo.library_split + 1));
+          geo.library_split < Library.max_sections),
+          (fun () -> Run_view.library_split st (sec.index + 1));
         `Entry (c, "Close Browser", Layout.KeyBind.na,
-          sec.index = geo.library_split - 1 && sec.index > 0),
-          (fun () -> Run_view.library_split st sec.index);
+          geo.library_split > 1 && geo.log_shown <> Some sec.index),
+          (fun () -> Run_view.library_join st sec.index);
       |]
     in
-    if sec.index = geo.library_split - 1 && geo.log_shown then
+    if geo.log_shown = Some sec.index then
       Run_popup.command_menu st split_menu
     else
     Run_popup.command_menu st (Iarray.concat [
@@ -1642,19 +1643,16 @@ let run (st : state) =
   (* Pane divider *)
   let split = geo.library_split in
   let browser_widths' = Array.make (2 * split - 1) geo.browser_width in
-  Array.iter (fun (sec : section) ->
-    if sec.index < geo.library_split then
-    (
-      let (module SectionUi) = WindowUi.Library.sections.(sec.index) in
+  iter_visible_sections st (fun (sec : section) ->
+    let (module SectionUi) = WindowUi.Library.sections.(sec.index) in
 
-      (* Possible drag of divider: update pane width *)
-      let browser_width', _ =
-        SectionUi.Browser.divider geo.browser_width
-          (Geometry.browser_min_w geo) (Geometry.browser_max_w geo)
-      in
-      browser_widths'.(sec.index) <- browser_width';
-    )
-  ) lib.sections;
+    (* Possible drag of divider: update pane width *)
+    let browser_width', _ =
+      SectionUi.Browser.divider geo.browser_width
+        (Geometry.browser_min_w geo) (Geometry.browser_max_w geo)
+    in
+    browser_widths'.(sec.index) <- browser_width';
+  );
 
   (* Sections *)
   iter_visible_sections st (fun sec ->
@@ -1701,7 +1699,7 @@ if height3' <> height then Printf.eprintf "(frame %d) %d.height3 %d->%d(%d,%d)\n
     (* Actual UI *)
     run_browser st sec;
 
-    if sec.index < view_sections st then
+    if geo.log_shown <> Some sec.index then
     (
       run_browse_info st sec;
       run_browse_buttons st sec;

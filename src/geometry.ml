@@ -26,7 +26,7 @@ type t =
   mutable section_heights : int array;
   mutable settings_shown : bool;
   mutable window : float * float * float * float;
-  mutable log_shown : bool;
+  mutable log_shown : int option;
   mutable repair_log_columns : int iarray;
   mutable filesel_shown : bool;
   mutable popup_shown : Api.point option;
@@ -76,7 +76,7 @@ let make ui =
     section_heights = Array.make library_max_split 360;
     settings_shown = false;
     window = 1.0, 1.0, 1.0, 1.0;
-    log_shown = false;
+    log_shown = None;
     repair_log_columns = [|200; 30; 300; 300|];
     filesel_shown = false;
     popup_shown = None;
@@ -698,6 +698,7 @@ let change_split geo n =
 *)
 
     clamp_split geo;
+Printf.eprintf "[change_split %d]\n%!" n;
   )
 
 

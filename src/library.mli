@@ -34,7 +34,7 @@ type cover
 type section = private
 {
   library : t;
-  index : int;
+  mutable index : int;
   mutable current : dir option;
   mutable error : string;
   mutable error_time : time;
@@ -165,6 +165,11 @@ val start_rename : t -> section -> int -> unit
 val end_rename : t -> bool -> unit
 val start_log : t -> Log.t -> unit
 val end_log : t -> unit
+
+
+(* Sections *)
+
+val rotate_sections : t -> int -> int -> int -> unit
 
 
 (* Views *)

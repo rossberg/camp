@@ -40,14 +40,56 @@ let spin_changed (st : state) =
 
 (* Sections *)
 
-let library_split (st : state) n =
+let array_swap a i j =
+  let temp = a.(i) in
+  a.(i) <- a.(j);
+  a.(j) <- temp
+
+let array_rotate a i n d =
+  assert (abs d = 1);
+  for j = 0 to n - 2 do
+    let k1 = i + (n - d*j) mod n in
+    let k2 = i + (n - d*(j + 1)) mod n in
+    array_swap a k1 k2;
+  done
+
+let rotate_sections (st : state) i d =
+Printf.eprintf "[rotate_sections %d %+d]\n%!" i d;
+Array.iter (fun (sec : section) ->
+Printf.eprintf "  >[%d] %s\n%!" sec.index (Option.value ~default: "-" (Option.map (fun (dir:dir)->dir.path) sec.current))
+) st.library.sections;
+  let geo = st.geometry in
+  let n = geo.library_split + 1 - i in
+  Library.rotate_sections st.library i n d;
+  array_rotate geo.left_widths i n d;
+  array_rotate geo.upper_heights i n d;
+  array_rotate geo.right_shown i n d;
+  array_rotate geo.lower_shown i n d;
+  Option.iter (fun j ->
+    if j >= i then geo.log_shown <- Some (i + (n + j - i + d) mod n)
+  ) geo.log_shown
+;Array.iter (fun (sec : section) ->
+Printf.eprintf "  <[%d] %s\n%!" sec.index (Option.value ~default: "-" (Option.map (fun (dir:dir)->dir.path) sec.current))
+) st.library.sections
+
+let library_split (st : state) i =
+  let geo = st.geometry in
+  assert (geo.library_split < Library.max_sections);
+  assert (i <= geo.library_split);
   State.delay st (fun () ->
-    for i = n to st.geometry.library_split - 1 do
-      (* Disabled sections have no selection *)
-      Library.deselect_dir st.library.sections.(i);
-      Library.defocus_section st.library.sections.(i);
-    done;
-    Geometry.change_split st.geometry n;
+    rotate_sections st i (+1);
+    Geometry.change_split geo (geo.library_split + 1);
+  )
+
+let library_join (st : state) i =
+  let geo = st.geometry in
+  assert (geo.library_split > 1);
+  assert (i < geo.library_split);
+  State.delay st (fun () ->
+    Library.deselect_dir st.library.sections.(i);
+    Library.defocus_section st.library.sections.(i);
+    Geometry.change_split geo (geo.library_split - 1);
+    rotate_sections st i (-1);
   )
 
 
@@ -276,9 +318,9 @@ let update_control (st : state) =
     Library.dirty_all st.library  (* current song has changed *)
 
 let iter_visible_sections (st : state) f =
-  let lib = st.library in
-  let n = st.geometry.library_split - Bool.to_int st.geometry.log_shown in
-  for i = 0 to n - 1 do f lib.sections.(i) done
+  for i = 0 to st.geometry.library_split - 1 do
+    if st.geometry.log_shown <> Some i then f st.library.sections.(i)
+  done
 
 
 let current_is_grid (sec : section) =
@@ -765,7 +807,7 @@ let modify ops (st : state) sec_opt dir on_start on_pl on_pick menu =
     let close b (log : Log.t) =
       st.geometry.repair_log_columns <- mk_columns (Iarray.map fst log.columns);
       Library.end_log st.library;
-      st.geometry.log_shown <- false;
+      st.geometry.log_shown <- None;
 (*
       if st.geometry.library_split = Library.max_sections then
         library_split st (Library.max_sections - 1);
@@ -863,20 +905,26 @@ let modify ops (st : state) sec_opt dir on_start on_pl on_pick menu =
       )
     in
 
-    Library.start_log st.library log;
-    st.geometry.log_shown <- true;
 (*
-    if st.geometry.library_split < Library.max_sections then
+    if sec_opt = None && st.geometry.library_split < Library.max_sections then
       library_split st (st.geometry.library_split + 1);
 *)
-    let log_sec = st.library.sections.(st.geometry.library_split - 1) in
-    Option.iter (fun dir ->
-      Option.iter (fun parent ->
-        Library.fold_dir log_sec parent false;
-        Option.iter (Library.select_dir log_sec)
-          (Library.find_entry_dir log_sec dir);
-      ) (Library.find_parent st.library dir)
-    ) (Library.find_dir st.library (ops.dir_path dir));
+    let log_sec =
+      Option.value sec_opt
+        ~default: st.library.sections.(st.geometry.library_split - 1)
+    in
+    st.geometry.log_shown <- Some log_sec.index;
+    Library.start_log st.library log;
+    if sec_opt = None then
+    (
+      Option.iter (fun dir ->
+        Option.iter (fun parent ->
+          Library.fold_dir log_sec parent false;
+          Option.iter (Library.select_dir log_sec)
+            (Library.find_entry_dir log_sec dir);
+        ) (Library.find_parent st.library dir)
+      ) (Library.find_dir st.library (ops.dir_path dir))
+    );
 
 (*
     let rec playlist_names (dir : dir) =
@@ -1159,7 +1207,8 @@ let visible_pl (st : state) (module View : View) =
 let visible_lib (st : state) (module View : View) =
   Geometry.library_shown st.geometry &&
   Option.exists (fun (sec : section) ->
-    sec.index < st.geometry.library_split - Bool.to_int st.geometry.log_shown
+    sec.index < st.geometry.library_split &&
+    st.geometry.log_shown <> Some sec.index
   ) View.sec_opt
 let visible_both (st : state) view =
   visible_pl st view && visible_lib st view
@@ -1454,26 +1503,30 @@ let tag (st : state) tracks _additive =
   ) |> ignore
 
 
+let search_section (st : state) (module View : View) =
+  if not st.geometry.library_shown then
+    Run_control.toggle_library st;
+  if st.geometry.library_split = 1 && st.geometry.log_shown <> None then
+    library_split st 0;
+  match View.sec_opt with
+  | Some sec when st.geometry.log_shown <> Some sec.index -> sec
+  | _ -> st.library.sections.(0)
+
 let search_avail st _view =
   true
 
-let search (st : state) _view =
-  if not st.geometry.library_shown then
-    Run_control.toggle_library st
-  else if st.geometry.library_split = 1 && st.geometry.log_shown then
-    library_split st 2;
-  State.focus_edit st st.library.sections.(0).search
+let search st view =
+  let sec = search_section st view in
+  State.focus_edit st sec.search
 
 let search_for_avail st view =
   search_avail st view
 
-let search_for (st : state) _view ss =
-  if not st.geometry.library_shown then
-    Run_control.toggle_library st
-  else if st.geometry.library_split = 1 && st.geometry.log_shown then
-    library_split st 2;
+let search_for st view ss =
+  let sec = search_section st view in
+  State.focus_edit st sec.search;
   let s = String.concat " " (List.map Query.quote ss) in
-  Library.set_search st.library.sections.(0) s
+  Library.set_search sec s
 
 
 let select_all_avail _st (module View : View) =

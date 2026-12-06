@@ -56,7 +56,7 @@ type cover =
 type section =
 {
   library : t;
-  index : int;
+  mutable index : int;
   mutable current : dir option;
   mutable error : string;
   mutable error_time : time;
@@ -1339,6 +1339,39 @@ let reverse_dir sec dir =
 
 
 
+(* Sections *)
+
+let array_swap a i j =
+  let temp = a.(i) in
+  a.(i) <- a.(j);
+  a.(j) <- temp
+
+let array_rotate a i n d =
+  assert (abs d = 1);
+  for j = 0 to n - 2 do
+    let k1 = i + (n - d*j) mod n in
+    let k2 = i + (n - d*(j + 1)) mod n in
+    array_swap a k1 k2;
+  done
+
+let rotate_sections lib i n d =
+  array_rotate lib.sections i n d;
+  Array.iteri (fun i (sec : section) -> sec.index <- i) lib.sections;
+
+  (* Rotate visible directory views, avoiding aliased ones *)
+  let dirs = ref [] in
+  Array.iter (fun (sec : section) ->
+    Option.iter (fun (dir : dir) ->
+      if not (List.memq dir !dirs) then
+      (
+        dirs := dir :: !dirs;
+        array_rotate dir.view i n d;
+      )
+    ) sec.current;
+  ) lib.sections
+
+
+
 (* Views *)
 
 let focus_artists sec =
@@ -1846,11 +1879,6 @@ let length sec = Table.length sec.tracks
 let tracks sec = sec.tracks.entries
 let table sec = sec.tracks
 
-
-let array_swap a i j =
-  let temp = a.(i) in
-  a.(i) <- a.(j);
-  a.(j) <- temp
 
 let array_rev a =
   let len = Array.length a in
