@@ -985,13 +985,13 @@ struct
 
       let left =
         Ui.divider g.ui (subowner owner "lft")
-          (p, margin, 0, g.browser_width - margin, -1) `Vertical
+          (p, margin, 0, g.browser_width - margin - div, -1) `Vertical
       let mid =
         Ui.divider2 g.ui (subowner owner "mid")
-          (p, g.browser_width, 0, div, -1) `NW_SE
+          (p, g.browser_width - div, 0, div, -1) `NW_SE
       let right =
         Ui.divider g.ui (subowner owner "rgt")
-          (p, g.browser_width + div, 0, -1, -1) `Vertical
+          (p, g.browser_width, 0, -1, -1) `Vertical
 
       let bar () = Ui.box g.ui (p, margin, ph/2, -1, sx 1) `White
     end

@@ -216,6 +216,8 @@ let section_max_w g _i = extension_w g - browser_min_w g
 let left_max_w g _i = extension_w g - g.browser_width - left_min_w g
 let upper_max_h g i = section_h g i - bottom_h g - upper_min_h g
 
+let section_max_h g _i = library_h g - (g.library_split - 1) * section_min_h g
+
 let extension_min_w g = max (section_min_w g) (filesel_min_w g)
 let extension_min_h g = max (max (playlist_min_h g) (settings_min_h g)) (library_max_split * section_min_h g - control_min_h)
 let extension_max_w g = live_win_w g - control_min_w
@@ -556,55 +558,103 @@ let change_geo geo x y w h dx dy dw dh dcw dch focusw focush flexcw flexch =
   (dx'', dy'', dw'', dh'')
 
 
-let clamp_split geo =
+let clamp_sections geo i_d_opt =
   if extension_shown_w geo then
   (
+    let n = geo.library_split in
     let shs = Array.copy geo.section_heights in
-    let lws = Array.copy geo.left_widths in
-    let uhs = Array.copy geo.upper_heights in
 
-    for i = 0 to geo.library_split - 1 do
-      geo.section_heights.(i) <- max (section_min_h geo) shs.(i);
-      geo.left_widths.(i) <- clamp (left_min_w geo) (left_max_w geo i) lws.(i);
-      geo.upper_heights.(i) <-
-        clamp (upper_min_h geo) (upper_max_h geo i) uhs.(i);
+    (* Make sure all individual sizes are in range *)
+    let minh = section_min_h geo in
+    for j = 0 to n - 1 do
+      geo.section_heights.(j) <- clamp minh (section_max_h geo j) shs.(j)
+;if geo.section_heights.(j) <> shs.(j) then
+Printf.eprintf "    clamp %d %d->%d[%d,%d] libh=%d n=%d min=%d\n%!"
+j shs.(j) geo.section_heights.(j) minh (section_max_h geo j)
+(library_h geo) (geo.library_split - 1) (section_min_w geo)
+;
     done;
+    
+    (* Excess size *)
+    let dh = ref (win_h geo - section_y geo n) in
 
-    let dh = ref (win_h geo - section_y geo geo.library_split) in
-    for i = geo.library_split - 1 downto 0 do
+    (* Start and direction of fix-up *)
+    let i, d = Option.value i_d_opt ~default: (n, -1) in
+
+if !dh <> 0 then Printf.eprintf "    excess %d win=%d secs=%d=%s\n%!" !dh (win_h geo) (section_y geo n)
+(String.concat"+"Array.(to_list(map string_of_int (sub geo.section_heights 0 n))));
+    for k = 1 to n do
+      let j = (i + d*k + n) mod n in
       if !dh > 0 then
       (
-        geo.section_heights.(i) <- geo.section_heights.(i) + !dh;
+        geo.section_heights.(j) <- geo.section_heights.(j) + !dh;
+Printf.eprintf "    fixup %d %+d\n%!" j !dh;
         dh := 0;
       )
       else if !dh < 0 then
       (
-        let shi' = geo.section_heights.(i) + !dh in
-        let shi'' = min shi' (section_min_h geo) in
-        dh := !dh + geo.section_heights.(i) - shi'';
-        geo.section_heights.(i) <- shi'';
-        geo.left_widths.(i) <-
-          clamp (left_min_w geo) (left_max_w geo i) geo.left_widths.(i);
-        geo.upper_heights.(i) <-
-          clamp (upper_min_h geo) (upper_max_h geo i) geo.upper_heights.(i);
-      )
+        let hi' = max minh (geo.section_heights.(j) + !dh) in
+        dh := !dh + geo.section_heights.(j) - hi';
+Printf.eprintf "    fixup %d %+d\n%!" j (hi' - geo.section_heights.(j));
+        geo.section_heights.(j) <- hi';
+      );
+      geo.left_widths.(j) <-
+        clamp (left_min_w geo) (left_max_w geo j) geo.left_widths.(j);
+      geo.upper_heights.(j) <-
+        clamp (upper_min_h geo) (upper_max_h geo j) geo.upper_heights.(j);
     done;
+
     assert (!dh = 0);
     assert (win_h geo = section_y geo geo.library_split);
 
-    if !App.debug_layout && (
-      shs <> geo.section_heights ||
-      lws <> geo.left_widths ||
-      uhs <> geo.upper_heights
+(*
+    let n = geo.library_split in
+    let shs = Array.copy geo.section_heights in
+    let lws = Array.copy geo.left_widths in
+    let uhs = Array.copy geo.upper_heights in
+
+    (* Make sure all individual sizes are in range *)
+    for j = 0 to n - 1 do
+      geo.section_heights.(j) <-
+        clamp (section_min_h geo) (section_max_h geo i) shs.(j);
+      geo.left_widths.(j) <- clamp (left_min_w geo) (left_max_w geo i) lws.(j);
+      geo.upper_heights.(j) <-
+        clamp (upper_min_h geo) (upper_max_h geo i) uhs.(j);
+    done;
+
+    (* Excess size *)
+    let dh = ref (win_h geo - section_y geo geo.library_split) in
+
+    (* First try to adjust sizes from i on *)
+    if !dh >= 0 then
+    (
+      let i = Option.value i_opt ~default: (n - 2) in
+      geo.section_heights.(i + 1) <- geo.section_heights.(i + 1) + !dh;
     )
-    then
+    else
+    (
+      let i = Option.value i_opt ~default: (n - 1) in
+      let minh = section_min_h geo in
+      let order = List.(init (max 0 (n - i - 1)) ((+) (i + 1)) @ (init i) Fun.id) in
+      List.iter (fun j ->
+        let hi' = max minh (geo.section_heights.(j) - !dh) in
+        dh := !dh - geo.section_heights.(j) + hi';
+        geo.section_heights.(j) <- hi';
+        geo.left_widths.(j) <- clamp (left_min_w geo) (left_max_w geo i) lws.(j);
+        geo.upper_heights.(j) <-
+          clamp (upper_min_h geo) (upper_max_h geo i) uhs.(j);
+      ) order;
+      assert (!dh = 0);
+    );
+    assert (win_h geo = section_y geo geo.library_split);
+*)
+    if !App.debug_layout && shs <> geo.section_heights then
     (
       let split xs =
         String.concat ":" (Array.to_list (Array.map string_of_int xs)) in
-      Printf.eprintf "  sh=%s->%s lw=%s->%s uh=%s->%s\n%!"
+      Printf.eprintf "  sh=%s->%s lw=%s uh=%s\n%!"
         (split shs) (split geo.section_heights)
-        (split lws) (split geo.left_widths)
-        (split uhs) (split geo.upper_heights)
+        (split geo.left_widths) (split geo.upper_heights)
     )
   )
 
@@ -661,13 +711,14 @@ let clamp_geo geo =
         dw geo.directories_width
     );
 
-    clamp_split geo;
+    clamp_sections geo None;
   )
 
 
-let change_split geo n =
+let change_split geo n i_d_opt =
   if n <> geo.library_split then
   (
+(*
     let wh = library_h geo in
     let ahs =
       Array.mapi (fun i h ->
@@ -686,7 +737,7 @@ let change_split geo n =
     done;
     (*assert (!wh' >= min_h);*)
     geo.section_heights.(n - 1) <- !wh';
-
+*)
     geo.library_split <- n;
 (*
     for i = 0 to n - 1 do
@@ -697,8 +748,10 @@ let change_split geo n =
     done;
 *)
 
-    clamp_split geo;
-Printf.eprintf "[change_split %d]\n%!" n;
+Printf.eprintf "  [change_split %d %d %d]\n%!" n
+(Option.value (Option.map fst i_d_opt) ~default: (-10))
+(Option.value (Option.map snd i_d_opt) ~default: 0);
+    clamp_sections geo i_d_opt;
   )
 
 
@@ -901,7 +954,7 @@ let parse_state geo =  (* assumes playlist and library loaded *)
       )
       (fun hs -> Array.blit hs 0 geo.upper_heights 0 (min library_max_split (Array.length hs)));
     apply (r $? "lib_split") (num 1 library_max_split)
-      (fun n -> change_split geo n);
+      (fun n -> geo.library_split <- n);
     apply (r $? "directories_width") (num (directories_min_w geo) (directories_max_w geo))
       (fun w -> geo.directories_width <- w);
     apply (r $? "grid") (num min_grid_size max_grid_size)
@@ -934,4 +987,5 @@ let init geo =
     let x, y, w, h = r in
     Printf.eprintf "[geo.init] win=%d,%d,%d,%d\n%!" x y w h;
   );
+  clamp_sections geo None;
   Ui.reset geo.ui r

@@ -56,11 +56,12 @@ let array_rotate a i n d =
 let rotate_sections (st : state) i d =
 Printf.eprintf "[rotate_sections %d %+d]\n%!" i d;
 Array.iter (fun (sec : section) ->
-Printf.eprintf "  >[%d] %s\n%!" sec.index (Option.value ~default: "-" (Option.map (fun (dir:dir)->dir.path) sec.current))
+Printf.eprintf "  >[%d] %d %s\n%!" sec.index st.geometry.section_heights.(sec.index) (Option.value ~default: "-" (Option.map (fun (dir:dir)->dir.path) sec.current))
 ) st.library.sections;
   let geo = st.geometry in
   let n = geo.library_split + 1 - i in
   Library.rotate_sections st.library i n d;
+  array_rotate geo.section_heights i n d;
   array_rotate geo.left_widths i n d;
   array_rotate geo.upper_heights i n d;
   array_rotate geo.right_shown i n d;
@@ -69,26 +70,45 @@ Printf.eprintf "  >[%d] %s\n%!" sec.index (Option.value ~default: "-" (Option.ma
     if j >= i then geo.log_shown <- Some (i + (n + j - i + d) mod n)
   ) geo.log_shown
 ;Array.iter (fun (sec : section) ->
-Printf.eprintf "  <[%d] %s\n%!" sec.index (Option.value ~default: "-" (Option.map (fun (dir:dir)->dir.path) sec.current))
+Printf.eprintf "  <[%d] %d %s\n%!" sec.index st.geometry.section_heights.(sec.index) (Option.value ~default: "-" (Option.map (fun (dir:dir)->dir.path) sec.current))
 ) st.library.sections
 
 let library_split (st : state) i =
+  (* Insert new section at pos i, taking space from section max 0 (i - 1) *)
   let geo = st.geometry in
-  assert (geo.library_split < Library.max_sections);
-  assert (i <= geo.library_split);
+  let n = geo.library_split in
+  assert (n < Library.max_sections);
+  assert (i <= n);
   State.delay st (fun () ->
-    rotate_sections st i (+1);
-    Geometry.change_split geo (geo.library_split + 1);
+    let i' = max 0 (i - 1) in
+    let h = geo.section_heights.(i') in
+    rotate_sections st (i' + 1) (+1);
+Printf.eprintf "[split %d] h=%d\n%!" (i') h;
+Printf.eprintf "  old=%s\n%!"(String.concat"|"(Array.to_list(Array.map string_of_int geo.section_heights)));
+    geo.section_heights.(i') <- h - h/2;
+    geo.section_heights.(i' + 1) <- h/2;
+Printf.eprintf "  new=%s\n%!"(String.concat"|"(Array.to_list(Array.map string_of_int geo.section_heights)));
+    Geometry.change_split geo (n + 1) (Some (i', +1));
+Printf.eprintf "  fix=%s\n%!"(String.concat"|"(Array.to_list(Array.map string_of_int geo.section_heights)));
   )
 
 let library_join (st : state) i =
   let geo = st.geometry in
-  assert (geo.library_split > 1);
-  assert (i < geo.library_split);
+  let n = geo.library_split in
+  assert (n > 1);
+  assert (i < n);
   State.delay st (fun () ->
     Library.deselect_dir st.library.sections.(i);
     Library.defocus_section st.library.sections.(i);
-    Geometry.change_split geo (geo.library_split - 1);
+    let i' = max 0 (i - 1) in
+    let h1 = geo.section_heights.(i') in
+    let h2 = geo.section_heights.(i' + 1) in
+Printf.eprintf "[join %d and %d] h1=%d h2=%d\n%!" i' (i' + 1) h1 h2;
+Printf.eprintf "  old=%s\n%!"(String.concat"|"(Array.to_list(Array.map string_of_int geo.section_heights)));
+    geo.section_heights.(i') <- h1 + h2;
+Printf.eprintf "  new=%s\n%!"(String.concat"|"(Array.to_list(Array.map string_of_int geo.section_heights)));
+    Geometry.change_split geo (n - 1) (Some (i', +1));
+Printf.eprintf "  fix=%s\n%!"(String.concat"|"(Array.to_list(Array.map string_of_int geo.section_heights)));
     rotate_sections st i (-1);
   )
 

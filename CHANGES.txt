@@ -1,10 +1,10 @@
 === 0.9.9 (WIP) ===
 
 TODO for split:
-* don't de/select on browser right-click
-* dividers
-* upper view height invariant violation (open/close sections a few times)
+* divider drag is aborted when over-dragging over another divider
+* splitting log section; must stay at bottom
 * busy spins not updating
+* focus
 * drag & drop on log
 
 Playlist:
