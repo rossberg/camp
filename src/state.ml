@@ -100,9 +100,17 @@ let foci_playlist (pl : Playlist.t) =
 let foci_settings (set : Settings.t) =
   List.map foci_edit (Settings.foci set)
 
-let foci_section (sec : Library.section) =
+let foci_section st (sec : Library.section) =
   let f tab st = focus_library st tab in
-  [foci_edit sec.search; foci_table f sec.browser] @
+  (match st.layout with
+  | None -> []
+  | Some (module WindowUi) ->
+    if sec.index >= Array.length WindowUi.Library.sections then [] else
+    let (module SectionUi) = WindowUi.Library.sections.(sec.index) in
+    if SectionUi.Search.shown then [foci_edit sec.search] else []
+  ) @
+  [foci_table f sec.browser] @
+  if st.geometry.log_shown = Some sec.index then [] else
   match sec.current with
   | None -> []
   | Some dir ->
@@ -114,9 +122,9 @@ let foci_section (sec : Library.section) =
     (if view.tracks.shown <> None && not (Library.refresh_tracks_is_busy sec) then
       [foci_table f sec.tracks] else [])
 
-let foci_library (lib : Library.t) split =
+let foci_library st (lib : Library.t) split =
   let secs = Array.sub lib.sections 0 (split - Bool.to_int (lib.log <> None)) in
-  List.concat_map foci_section (Array.to_list secs)
+  List.concat_map (foci_section st) (Array.to_list secs)
 
 let foci_filesel (fs : Filesel.t) =
   let f tab st = focus_filesel st tab in
@@ -131,7 +139,8 @@ let foci st =
   (if Geometry.settings_shown geo then foci_settings st.settings else
    if Geometry.playlist_shown geo then foci_playlist st.playlist else []) @
   (if Geometry.filesel_shown geo then foci_filesel st.filesel else
-   if Geometry.library_shown geo then foci_library st.library geo.library_split else [])
+   if Geometry.library_shown geo then
+     foci_library st st.library geo.library_split else [])
 
 
 let focus_none st =

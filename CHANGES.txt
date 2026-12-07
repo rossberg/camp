@@ -3,7 +3,6 @@
 TODO for split:
 * splitting log section; must stay at bottom
 * busy spins not updating
-* focus must skip omitted section elements
 * drag & drop on log
 
 Control:

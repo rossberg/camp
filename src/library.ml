@@ -1408,7 +1408,7 @@ let dirty_all lib =
     Table.dirty sec.tracks;
   ) lib.sections
 
-let refresh_delay = 5.0
+let refresh_delay = 2.0
 
 let filter_artist selected =
   let artists =
