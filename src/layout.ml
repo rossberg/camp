@@ -684,7 +684,7 @@ struct
       (* Scan button *)
       module Scan =
       struct
-        let shown = (X.i = 0)
+        let shown = (X.i = 0 || g.log_shown <> Some X.i)
         let w = sx 32
         let y = margin
         let iw' = iw * 12 / 7
@@ -698,7 +698,7 @@ struct
       (* View button *)
       module Toggle =
       struct
-        let shown = (X.i = 0)
+        let shown = (X.i = 0 || g.log_shown <> Some X.i)
         let w = sx 25
         let h = sy 12
         let y = margin + iw + 1
@@ -737,7 +737,7 @@ struct
       (* Search *)
       module Search =
       struct
-        let shown = true
+        let shown = X.i = 0 || g.log_shown <> Some X.i
         let lw = smin 30
         let x = margin + lw + sx 3
         let y = margin + (if Scan.shown || Toggle.shown then margin + iw + Toggle.h + lh else 0)
@@ -758,7 +758,7 @@ struct
       (* Buttons *)
       module Edit =
       struct
-        let shown = (X.i = g.library_split - 1)
+        let shown = (X.i = g.library_split - 1 && g.log_shown = None)
         let w = edit_w g
         let h = edit_h g
 
@@ -1007,7 +1007,14 @@ struct
 
     module Log =
     struct
-      let p' = let (module Bottom : Section) = sections.(g.library_split - 1) in Bottom.p
+      let p' =
+        let (module SectionUi : Section) = sections.(g.library_split - 1)
+        in SectionUi.p
+      let bottom =
+        let (module SectionUi : Section) =
+          sections.(Option.value g.log_shown ~default: 0)
+        in SectionUi.Browser.bottom
+
       let x = log_x g + g.browser_width
       let y = log_y g
       let w = extension_w g - g.browser_width

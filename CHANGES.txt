@@ -1,9 +1,8 @@
 === 0.9.9 (WIP) ===
 
 TODO for split:
-* splitting log section; must stay at bottom
 * drag & drop on log
-* way to configure views without buttons?
+* refresh after start
 * manual
 
 Control:

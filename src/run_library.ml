@@ -189,11 +189,11 @@ let create_viewlist (st : state) (sec : section) =
 
 let search_section (st : state) (sec : section) =
   if st.geometry.library_split = 1 && st.geometry.log_shown <> None then
-    Run_view.library_split st 0;
+    Run_view.library_split st 1;
   if st.geometry.log_shown <> Some sec.index then
     sec
   else
-    st.library.sections.(0)
+    st.library.sections.(if st.geometry.log_shown = Some 0 then 1 else 0)
 
 let search_avail _st _sec =
   true
@@ -255,7 +255,7 @@ let copy_view (st : state) (parent : dir) =
 
 
 let playlists_avail (st : state) (sec : section) =
-  st.geometry.log_shown <> Some sec.index &&
+  st.geometry.log_shown = None &&
   match sec.current with
   | None -> false
   | Some dir -> Data.exists_dir Data.is_playlist dir
@@ -522,7 +522,8 @@ let run_browser (st : state) (sec : section) =
       [|
         if geo.library_split = 1 then
           `Entry (c, "Split Browser", Layout.KeyBind.na, true),
-            (fun () -> Run_view.library_split st 1)
+            (fun () ->
+              Run_view.library_split st (if geo.log_shown = None then 1 else 0))
         else
           `Entry (c, "Close Browser", Layout.KeyBind.na, 
             geo.log_shown <> Some sec.index),
@@ -532,7 +533,10 @@ let run_browser (st : state) (sec : section) =
       [|
         `Entry (c, "Split Browser", Layout.KeyBind.na,
           geo.library_split < Library.max_sections),
-          (fun () -> Run_view.library_split st (sec.index + 1));
+          (fun () ->
+            Run_view.library_split st
+              (sec.index + if geo.log_shown = None then 1 else 0)
+          );
         `Entry (c, "Close Browser", Layout.KeyBind.na,
           geo.library_split > 1 && geo.log_shown <> Some sec.index),
           (fun () -> Run_view.library_join st sec.index);

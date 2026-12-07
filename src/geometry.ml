@@ -178,10 +178,10 @@ let section_y g i = library_y g + Array.(fold_left (+) 0 (sub g.section_heights 
 let section_w g _i = library_w g
 let section_h g i = g.section_heights.(i)
 
-let log_x g = section_x g (g.library_split - 1)
-let log_y g = section_y g (g.library_split - 1)
-let log_w g = section_w g (g.library_split - 1)
-let log_h g = section_h g (g.library_split - 1)
+let log_x g = section_x g (Option.value g.log_shown ~default: 0)
+let log_y g = section_y g (Option.value g.log_shown ~default: 0)
+let log_w g = section_w g (Option.value g.log_shown ~default: 0)
+let log_h g = section_h g (Option.value g.log_shown ~default: 0)
 
 let filesel_x g = extension_x g
 let filesel_y g = control_y g

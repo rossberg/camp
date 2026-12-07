@@ -82,8 +82,8 @@ let library_split (st : state) i =
   State.delay st (fun () ->
     let i' = max 0 (i - 1) in
     let h = geo.section_heights.(i') in
-    rotate_sections st (i' + 1) (+1);
-Printf.eprintf "[split %d] h=%d\n%!" (i') h;
+    rotate_sections st i (+1);
+Printf.eprintf "[split %i~%d] h=%d\n%!" i i' h;
 Printf.eprintf "  old=%s\n%!"(String.concat"|"(Array.to_list(Array.map string_of_int geo.section_heights)));
     geo.section_heights.(i') <- h - h/2;
     geo.section_heights.(i' + 1) <- h/2;
@@ -1530,7 +1530,7 @@ let search_section (st : state) (module View : View) =
     library_split st 0;
   match View.sec_opt with
   | Some sec when st.geometry.log_shown <> Some sec.index -> sec
-  | _ -> st.library.sections.(0)
+  | _ -> st.library.sections.(if st.geometry.log_shown = Some 0 then 1 else 0)
 
 let search_avail st _view =
   true

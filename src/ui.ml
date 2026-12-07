@@ -2386,7 +2386,9 @@ let browser ui owner area sty (tab : _ Table.t) pp_entry active =
   (match rich_table ui owner area sty cols None tab pp_row with
   | `None -> `None
   | `Scroll -> `Scroll
-  | `Menu (i, _) -> `Menu (i, None)
+  | `Menu (i, _) ->
+    if not active then Table.reset_selected tab selected;  (* override *)
+    `Menu (i, None)
 
   | _ when not active ->
     Table.reset_selected tab selected;  (* override *)
