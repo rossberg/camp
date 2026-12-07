@@ -78,9 +78,9 @@ and scan =
   file_busy : string option Atomic.t;
   cover_busy : string option Atomic.t;
   completed : path option list Atomic.t;
-  artists_refresh : (section * bool * (unit -> unit)) option Atomic.t;
-  albums_refresh : (section * bool * (unit -> unit)) option Atomic.t;
-  tracks_refresh : (section * bool * (unit -> unit)) option Atomic.t;
+  artists_refresh : (bool * (unit -> unit)) option Atomic.t array;
+  albums_refresh : (bool * (unit -> unit)) option Atomic.t array;
+  tracks_refresh : (bool * (unit -> unit)) option Atomic.t array;
   artists_busy : bool Atomic.t array;
   albums_busy : bool Atomic.t array;
   tracks_busy : bool Atomic.t array;
@@ -300,23 +300,30 @@ let make_views_for lib path : views array =
   Array.init max_sections (fun _ -> make_views_for' lib path)
 
 
-let try_refresh action busy =
+let try_refresh name i action busy =
   match Atomic.exchange action None with
   | None -> false
-  | Some (sec, _, f) ->
+  | Some (path, f) ->
     (try f () with exn ->
-      Storage.log_exn "internal" exn "refreshing view");
-    Atomic.set busy.(sec.index) false;  (* avoid race condition! *)
-    Option.iter (fun (sec', keep_busy, _) ->
-      if sec' == sec && keep_busy then Atomic.set busy.(sec.index) true
+      Storage.log_exn "internal" exn ("refreshing " ^ name ^ " view"));
+    Atomic.set busy false;  (* avoid race condition! *)
+    Option.iter (fun (keep_busy, _) ->
+      if keep_busy then Atomic.set busy true
     ) (Atomic.get action);
     true
 
+let try_refresh_sections name actions busies =
+let i = ref (-1) in
+  Array.exists2 (fun a b ->incr i; try_refresh name !i a b) actions busies
+(*
+  Array.exists2 (try_refresh name) actions busies
+*)
+
 let rec refresher scan () =
   if not (
-    try_refresh scan.tracks_refresh scan.tracks_busy ||
-    try_refresh scan.albums_refresh scan.albums_busy ||
-    try_refresh scan.artists_refresh scan.artists_busy
+    try_refresh_sections "tracks" scan.tracks_refresh scan.tracks_busy ||
+    try_refresh_sections "albums" scan.albums_refresh scan.albums_busy ||
+    try_refresh_sections "artists" scan.artists_refresh scan.artists_busy
   ) then
     Unix.sleepf 0.05;
   refresher scan ()
@@ -345,9 +352,9 @@ let make_scan () =
       file_busy = Atomic.make None;
       cover_busy = Atomic.make None;
       completed = Atomic.make [];
-      artists_refresh = Atomic.make None;
-      albums_refresh = Atomic.make None;
-      tracks_refresh = Atomic.make None;
+      artists_refresh = Array.init max_sections (fun _ -> Atomic.make None);
+      albums_refresh = Array.init max_sections (fun _ -> Atomic.make None);
+      tracks_refresh = Array.init max_sections (fun _ -> Atomic.make None);
       artists_busy = Array.init max_sections (fun _ -> Atomic.make false);
       albums_busy = Array.init max_sections (fun _ -> Atomic.make false);
       tracks_busy = Array.init max_sections (fun _ -> Atomic.make false);
@@ -1357,6 +1364,12 @@ let array_rotate a i n d =
 let rotate_sections lib i n d =
   array_rotate lib.sections i n d;
   Array.iteri (fun i (sec : section) -> sec.index <- i) lib.sections;
+  array_rotate lib.scan.artists_refresh i n d;
+  array_rotate lib.scan.albums_refresh i n d;
+  array_rotate lib.scan.tracks_refresh i n d;
+  array_rotate lib.scan.artists_busy i n d;
+  array_rotate lib.scan.albums_busy i n d;
+  array_rotate lib.scan.tracks_busy i n d;
 
   (* Rotate visible directory views, avoiding aliased ones *)
   let dirs = ref [] in
@@ -1543,8 +1556,8 @@ let refresh_tracks ?(busy = true) ?(after = ignore) sec =
     ignore (Lazy.force selections);
     Table.set sec.tracks [||];
   );
-  Atomic.set sec.library.scan.tracks_refresh
-    (Some (sec, busy, fun () ->
+  Atomic.set sec.library.scan.tracks_refresh.(sec.index)
+    (Some (busy, fun () ->
       refresh_tracks_sync' sec (Lazy.force selections);
       Table.set_vscroll sec.tracks vscroll_tracks 1 4;
       after ();
@@ -1561,8 +1574,8 @@ let refresh_albums_tracks ?(busy = true) ?(after = ignore) sec =
     Table.set sec.tracks [||];
     Table.set sec.albums [||];
   );
-  Atomic.set sec.library.scan.albums_refresh
-    (Some (sec, busy, fun () ->
+  Atomic.set sec.library.scan.albums_refresh.(sec.index)
+    (Some (busy, fun () ->
       refresh_albums_tracks_sync' sec (Lazy.force selections);
       Table.set_vscroll sec.tracks vscroll_tracks 1 4;
       Table.set_vscroll sec.albums vscroll_albums 1 4;
@@ -1582,8 +1595,8 @@ let refresh_artists_albums_tracks ?(busy = true) ?(after = ignore) sec =
     Table.set sec.albums [||];
     Table.set sec.artists [||];
   );
-  Atomic.set sec.library.scan.artists_refresh
-    (Some (sec, busy, fun () ->
+  Atomic.set sec.library.scan.artists_refresh.(sec.index)
+    (Some (busy, fun () ->
       refresh_artists_albums_tracks_sync' sec (Lazy.force selections);
       Table.set_vscroll sec.tracks vscroll_tracks 1 4;
       Table.set_vscroll sec.albums vscroll_albums 1 4;
@@ -2262,6 +2275,7 @@ let print_section =
 let parse_section u (sec : section) =
   let open Text.Parse in
   record (fun r ->
+    refresh_browser sec;
     apply (r $? "search") (list string)
       (fun ss ->
         if ss <> [] then
@@ -2280,6 +2294,7 @@ let parse_section u (sec : section) =
           (Array.find_index (fun (dir : dir) -> dir.path = i)
             sec.browser.entries);
       );
+    refresh_artists_albums_tracks sec;
   ) u
 
 let print_state lib =
@@ -2329,5 +2344,4 @@ let parse_state lib =
           parse_section us.(i) lib.sections.(i)
         done
       );
-    refresh_all lib;
   )
