@@ -134,18 +134,18 @@ let foci st =
    if Geometry.library_shown geo then foci_library st.library geo.library_split else [])
 
 
-let focus_find foci =
+let focus_none st =
+  List.for_all (fun (b, _) -> not b) (foci st)
+
+let focus_find_succ foci =
   let rec loop = function
     | f::f'::_ when fst f -> Some f'
     | _::fs -> loop fs
     | [] -> None
   in loop foci
 
-let focus_none st =
-  focus_find (foci st) = None
-
 let focus_switch st foci =
-  snd (Option.value (focus_find foci) ~default: (List.hd foci)) st
+  snd (Option.value (focus_find_succ foci) ~default: (List.hd foci)) st
 
 let focus_next st = focus_switch st (foci st)
 let focus_prev st = focus_switch st (List.rev (foci st))

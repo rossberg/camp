@@ -1,11 +1,13 @@
 === 0.9.9 (WIP) ===
 
 TODO for split:
-* view dividers are aborted when out of range to bottom or right
 * splitting log section; must stay at bottom
 * busy spins not updating
-* focus
+* focus must skip omitted section elements
 * drag & drop on log
+
+Control:
+- [fix] Interference between navigation keys and File Selector input field
 
 Playlist:
 - [chg] Show extended info even for separator entries
@@ -15,6 +17,7 @@ Library:
 - [new] Library can be split into two browsing views
 - [new] Context menus include web searches on relevant sites
 - [fix] Crash when currently selected directory is gone after browser refresh
+- [fix] Snap-back when moving view divider towards the right or bottom edge
 
 Visualisations:
 - [new] Visual feedback when changing volume
