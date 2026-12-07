@@ -1669,34 +1669,39 @@ let run (st : state) =
     (* Section divider *)
     if sec.index <> geo.library_split - 1 then
     (
-      let (module DividerUi) = WindowUi.Library.dividers.(sec.index) in
+      let i, n = sec.index, geo.library_split in
 
-      let h = geo.section_heights.(sec.index) in
-      let minh, maxh =
-        Geometry.(section_min_h geo, section_max_h geo sec.index) in
-      let minh' = (1 - sec.index) * minh in
-if (h < minh) || (h > maxh) then
-Printf.eprintf "[%d] height=%d min=%d max=%d\n%!" sec.index h minh maxh;
-assert (h >= minh);
-assert (h <= maxh);
-      let h1', _ = DividerUi.left h minh' maxh in
-      let h2', _ = DividerUi.right h minh' maxh in
-      let (w', h3'), _ =
-        DividerUi.mid (geo.browser_width, h)
-          (Geometry.browser_min_w geo, minh') (Geometry.browser_max_w geo, maxh)
+      let (module DividerUi) = WindowUi.Library.dividers.(i) in
+
+      let y = Geometry.section_y geo (i + 1) in
+      let minh = Geometry.section_min_h geo in
+      let miny = (i + 1) * minh in
+      let maxy = Geometry.library_h geo - (n - i - 1) * minh in
+if (y < miny) || (y > maxy) then
+Printf.eprintf "[%d] y=%d min=%d max=%d\n%!" i y miny maxy;
+assert (y >= miny);
+assert (y <= maxy);
+      let y1', _ = DividerUi.left y miny maxy in
+      let y2', _ = DividerUi.right y miny maxy in
+      let (w', y3'), _ =
+        DividerUi.mid (geo.browser_width, y)
+          (Geometry.browser_min_w geo, miny) (Geometry.browser_max_w geo, maxy)
           (-1, -1) (-1, -1)
       in
       DividerUi.bar ();
 
 let fr = Api.Draw.frame (Ui.window geo.ui) in
-if h1' <> h then Printf.eprintf "(frame %d) %d.height1 %d->%d(%d,%d)\n%!" fr sec.index h h1' minh' maxh;
-if h2' <> h then Printf.eprintf "(frame %d) %d.height2 %d->%d(%d,%d)\n%!" fr sec.index h h2' minh' maxh;
-if h3' <> h then Printf.eprintf "(frame %d) %d.height3 %d->%d(%d,%d)\n%!" fr sec.index h h3' minh' maxh;
-      let h' =
-        if h1' <> h then h1' else
-        if h2' <> h then h2' else
-        if h3' <> h then h3' else h
+if y1' <> y then Printf.eprintf "(frame %d) %d: height1 %d->%d(%d,%d)\n%!" fr i y y1' miny maxy;
+if y2' <> y then Printf.eprintf "(frame %d) %d: height2 %d->%d(%d,%d)\n%!" fr i y y2' miny maxy;
+if y3' <> y then Printf.eprintf "(frame %d) %d: height3 %d->%d(%d,%d)\n%!" fr i y y3' miny maxy;
+
+      let y' =
+        if y1' <> y then y1' else
+        if y2' <> y then y2' else
+        if y3' <> y then y3' else y
       in
+      let h = geo.section_heights.(i) in
+      let h' = h + y' - y in
       browser_widths'.(split + sec.index) <- w';
       geo.section_heights.(sec.index) <- max minh h';
       geo.section_heights.(sec.index + 1) <-

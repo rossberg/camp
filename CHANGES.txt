@@ -1,7 +1,7 @@
 === 0.9.9 (WIP) ===
 
 TODO for split:
-* divider drag is aborted when over-dragging over another divider
+* view dividers are aborted when out of range to bottom or right
 * splitting log section; must stay at bottom
 * busy spins not updating
 * focus
