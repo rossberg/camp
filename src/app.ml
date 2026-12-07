@@ -7,3 +7,5 @@ let debug_strict = ref false
 let debug_frame = ref false
 let debug_layout = ref false
 let debug_modality = ref false
+let debug_scan = ref false
+let debug_refresh = ref false

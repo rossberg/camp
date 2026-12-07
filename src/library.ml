@@ -304,20 +304,23 @@ let try_refresh name i action busy =
   match Atomic.exchange action None with
   | None -> false
   | Some (path, f) ->
+    if !App.debug_refresh then
+      Printf.eprintf "[refresh (%d) %s start]\n%!" i name;
     (try f () with exn ->
       Storage.log_exn "internal" exn ("refreshing " ^ name ^ " view"));
     Atomic.set busy false;  (* avoid race condition! *)
+    if !App.debug_refresh then
+      Printf.eprintf "[refresh (%d) %s complete]\n%!" i name;
     Option.iter (fun (keep_busy, _) ->
-      if keep_busy then Atomic.set busy true
+      if keep_busy then Atomic.set busy true;
+      if !App.debug_refresh then
+        Printf.eprintf "[refresh (%d) %s continued]\n%!" i name;
     ) (Atomic.get action);
     true
 
 let try_refresh_sections name actions busies =
-let i = ref (-1) in
+  let i = ref (-1) in
   Array.exists2 (fun a b ->incr i; try_refresh name !i a b) actions busies
-(*
-  Array.exists2 (try_refresh name) actions busies
-*)
 
 let rec refresher scan () =
   if not (
@@ -982,6 +985,8 @@ let rescan_track' lib _sec_opt mode (track : track) =
     false
 
 let rescan_dir_tracks' lib sec_opt mode (dir : dir) =
+  if !App.debug_scan then
+    Printf.eprintf "[scan_dir_tracks started] %s\n%!" dir.path;
   try
     let new_tracks = Dynarray.create () in
     let old_tracks =
@@ -1008,24 +1013,39 @@ let rescan_dir_tracks' lib sec_opt mode (dir : dir) =
     let changed =
       !updates > 0 || Iarray.length dir.tracks <> Map.cardinal old_tracks in
     if changed then Atomic.set lib.scan.changed true;
+    if !App.debug_scan then
+      Printf.eprintf "[scan_dir_tracks done] %s\n%!" dir.path;
     changed
   with exn ->
+    if !App.debug_scan then
+      Printf.eprintf "[scan_dir_tracks failed] %s\n%!" dir.path;
     Storage.log_exn "file" exn ("scanning tracks in directory " ^ dir.path);
     true
 
 let rescan_playlist' lib _sec_opt _mode (dir : dir) =
+  if !App.debug_scan then
+    Printf.eprintf "[scan_playlist start] %s\n%!" dir.path;
   try
     let items = Iarray.of_list (M3u.load M3u.Native dir.path) in
     dir.tracks <-
       Iarray.mapi (fun pos item ->
         {(find_item lib item) with pos; playlist = dir.path}
       ) items;
+    if !App.debug_scan then
+      Printf.eprintf "[scan_playlist done] %s\n%!" dir.path;
     true
-  with
-  | Sys_error _ -> true
-  | exn -> Storage.log_exn "file" exn ("scanning playlist " ^ dir.path); true
+  with exn ->
+    if !App.debug_scan then
+      Printf.eprintf "[scan_playlist failed] %s\n%!" dir.path;
+    (match exn with
+    | Sys_error _ -> ()
+    | _ -> Storage.log_exn "file" exn ("scanning playlist " ^ dir.path);
+    );
+    true
 
 let rescan_viewlist' lib sec_opt _mode (dir : dir) =
+  if !App.debug_scan then
+    Printf.eprintf "[scan_viewlist start] %s\n%!" dir.path;
   try
     let s = File.load `Bin dir.path in
     (match Query.parse_query s with
@@ -1042,13 +1062,22 @@ let rescan_viewlist' lib sec_opt _mode (dir : dir) =
           {tracks.(i) with pos = i; playlist = dir.path}
         );
     );
+    if !App.debug_scan then
+      Printf.eprintf "[scan_viewlist done] %s\n%!" dir.path;
     true
-  with
-  | Sys_error _ -> true
-  | exn -> Storage.log_exn "file" exn ("scanning viewlist " ^ dir.path); true
+  with exn ->
+    if !App.debug_scan then
+      Printf.eprintf "[scan_viewlist failed] %s\n%!" dir.path;
+    (match exn with
+    | Sys_error _ -> ()
+    | _ -> Storage.log_exn "file" exn ("scanning viewlist " ^ dir.path);
+    );
+    true
 
 
 let rec rescan_dir' lib sec_opt mode (origin : dir) =
+  if !App.debug_scan then
+    Printf.eprintf "[scan_dir start] %s\n%!" origin.path;
   let rec scan_file (parent : dir) old_dirs file =
     let parent_path = parent.path in
     let path = File.(parent_path // file) in
@@ -1156,25 +1185,37 @@ let rec rescan_dir' lib sec_opt mode (origin : dir) =
       ignore (scan_dir origin)
     else
       absent_dir origin;
+    if !App.debug_scan then
+      Printf.eprintf "[scan_dir done] %s\n%!" origin.path;
     true
   with exn ->
+    if !App.debug_scan then
+      Printf.eprintf "[scan_dir failed] %s\n%!" origin.path;
     Storage.log_exn "file" exn ("scanning directory " ^ origin.path);
     true
 
 
 and rescan_playlist lib sec_opt mode (dir : dir) =
+  if !App.debug_scan then
+    Printf.eprintf "[scan_playlist scheduled] %s\n%!" dir.path;
   Safe_queue.add (true, dir.path, fun () -> rescan_playlist' lib sec_opt mode dir)
     lib.scan.file_queue
 
 and rescan_viewlist lib sec_opt mode (dir : dir) =
+  if !App.debug_scan then
+    Printf.eprintf "[scan_viewlist scheduled] %s\n%!" dir.path;
   Safe_queue.add (true, dir.path, fun () -> rescan_viewlist' lib sec_opt mode dir)
     lib.scan.file_queue
 
 and rescan_track lib sec_opt mode (track : track) =
+  if !App.debug_scan then
+    Printf.eprintf "[scan_track scheduled] %s\n%!" track.path;
   Safe_queue.add (true, track.path, fun () -> rescan_track' lib sec_opt mode track)
     lib.scan.file_queue
 
 and rescan_dir_tracks lib sec_opt mode (dir : dir) =
+  if !App.debug_scan then
+    Printf.eprintf "[scan_dir_tracks scheduled] %s\n%!" dir.path;
   Safe_queue.add (true, dir.path, fun () -> rescan_dir_tracks' lib sec_opt mode dir)
     lib.scan.dir_queue
 
@@ -1184,11 +1225,15 @@ and rescan_dir lib sec_opt mode (dir : dir) =
   else if Data.is_viewlist dir then
     rescan_viewlist lib sec_opt `Thorough dir
   else
+  (
+    if !App.debug_scan then
+      Printf.eprintf "[scan_dir scheduled] %s\n%!" dir.path;
     Safe_queue.add
       ( false,
         dir.path,
         fun () -> rescan_dir' lib sec_opt (mode :> [scan_mode | `VeryQuick]) dir
       ) lib.scan.dir_queue
+  )
 
 
 let rescan_dirs lib mode dirs = Array.iter (rescan_dir lib None mode) dirs
@@ -1276,6 +1321,8 @@ let select_dir sec i =
 
 
 let refresh_browser sec =
+  if !App.debug_refresh then
+    Printf.eprintf "[refresh (%d) browser start]\n%!" sec.index;
   let current = sec.current in
   sec.current <- None;
   let rec entries (dir : dir) acc =
@@ -1290,7 +1337,9 @@ let refresh_browser sec =
   let selection = Table.save_selection sec.browser in
   Table.set sec.browser (Array.of_list (entries sec.library.root []));
   Table.restore_selection sec.browser (fun dir -> dir.path) (module Set)
-    selection
+    selection;
+  if !App.debug_refresh then
+    Printf.eprintf "[refresh (%d) browser complete]\n%!" sec.index
 
 let refresh_all_browsers lib =
   Array.iter refresh_browser lib.sections
@@ -1344,6 +1393,9 @@ let reverse_dir sec dir =
   save_dir sec.library dir;
   refresh_all_browsers sec.library
 
+let rec has_playlist_dir dir =
+  Data.is_playlist dir || Data.is_viewlist dir ||
+  Iarray.exists has_playlist_dir dir.children
 
 
 (* Sections *)
@@ -1552,6 +1604,8 @@ let refresh_tracks ?(busy = true) ?(after = ignore) sec =
   let vscroll_tracks = sec.tracks.vscroll in
   if busy then
   (
+    if !App.debug_refresh then
+      Printf.eprintf "[refresh (%d) tracks queued]\n%!" sec.index;
     Atomic.set sec.library.scan.tracks_busy.(sec.index) true;
     ignore (Lazy.force selections);
     Table.set sec.tracks [||];
@@ -1569,6 +1623,8 @@ let refresh_albums_tracks ?(busy = true) ?(after = ignore) sec =
   let vscroll_albums = sec.albums.vscroll in
   if busy then
   (
+    if !App.debug_refresh then
+      Printf.eprintf "[refresh (%d) albums queued]\n%!" sec.index;
     Atomic.set sec.library.scan.albums_busy.(sec.index) true;
     ignore (Lazy.force selections);
     Table.set sec.tracks [||];
@@ -1589,6 +1645,8 @@ let refresh_artists_albums_tracks ?(busy = true) ?(after = ignore) sec =
   let vscroll_artists = sec.artists.vscroll in
   if busy && sec.artists.entries = [||] then
   (
+    if !App.debug_refresh then
+      Printf.eprintf "[refresh (%d) artists queued]\n%!" sec.index;
     Atomic.set sec.library.scan.artists_busy.(sec.index) true;
     ignore (Lazy.force selections);
     Table.set sec.tracks [||];
@@ -1651,9 +1709,10 @@ let refresh_after_rescan lib =
   if updates <> [] then
   (
     Array.iter (fun sec ->
-      if (current_is_playlist sec || current_is_viewlist sec)
-      && Table.length sec.tracks = 0 then
+      if Option.exists has_playlist_dir sec.current then
       (
+        if !App.debug_refresh then
+          Printf.eprintf "[refresh (%d) all scheduled]\n%!" sec.index;
         (* Delay refresh to reduce churn when many scans are queued *)
         sec.refresh_time <- min sec.refresh_time (now +. refresh_delay);
       )

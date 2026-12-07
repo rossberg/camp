@@ -2,7 +2,6 @@
 
 TODO for split:
 * drag & drop on log
-* refresh after start
 * manual
 
 Control:
@@ -13,7 +12,7 @@ Playlist:
 
 Library:
 - [new] Playlist Repair can be interactively refined in various ways
-- [new] Library can be split into two browsing views
+- [new] Library can be split into multiple browsing views
 - [new] Context menus include web searches on relevant sites
 - [fix] Crash when currently selected directory is gone after browser refresh
 - [fix] Snap-back when moving view divider towards the right or bottom edge

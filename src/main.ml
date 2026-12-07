@@ -11,6 +11,8 @@ let args = Arg.align
   "--debug-frame", Arg.Set App.debug_frame, "\tLog frame transitions";
   "--debug-layout", Arg.Set App.debug_layout, "\tLog window layout";
   "--debug-modal", Arg.Set App.debug_modality, "\tLog modality changes";
+  "--debug-scan", Arg.Set App.debug_scan, "\tLog scanning activities";
+  "--debug-refresh", Arg.Set App.debug_refresh, "\tLog refresh activities";
 ]
 
 let _main =
