@@ -662,10 +662,10 @@ let apply_geo geo scr (ax, ay, aw, ah) : int * int * int * int =
 
 
 let abstract_view_geo geo : int * int =
-  let w = geo.left_width in
-  let h = geo.upper_height in
-  let aw = if w - left_min_w geo < left_max_w geo - w then w else w - left_max_w geo in
-  let ah = if h - upper_min_h geo < upper_max_h geo - h then h else h - upper_max_h geo in
+  let w, h = geo.left_width, geo.upper_height in
+  let w', h' = left_max_w geo - w, upper_max_h geo - h in
+  let aw = if w - left_min_w geo < w' then w else min (-1) (-w') in
+  let ah = if h - upper_min_h geo < h' then h else min (-1) (-h') in
   aw, ah
 
 let apply_view_geo geo (aw, ah) =

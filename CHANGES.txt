@@ -7,6 +7,7 @@ Library:
 - [new] Playlist Repair can be interactively refined in various ways
 - [new] Context menus include web searches on relevant sites
 - [fix] Crash when currently selected directory is gone after browser refresh
+- [fix] Fix snap-back when moving view divider towards the right or bottom edge
 
 Visualisations:
 - [new] Visual feedback when changing volume
