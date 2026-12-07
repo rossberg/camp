@@ -1,5 +1,8 @@
 === 0.9.9 (WIP) ===
 
+Control:
+- [fix] Interference between navigation keys and File Selector input field
+
 Playlist:
 - [chg] Show extended info even for separator entries
 
@@ -7,7 +10,7 @@ Library:
 - [new] Playlist Repair can be interactively refined in various ways
 - [new] Context menus include web searches on relevant sites
 - [fix] Crash when currently selected directory is gone after browser refresh
-- [fix] Fix snap-back when moving view divider towards the right or bottom edge
+- [fix] Snap-back when moving view divider towards the right or bottom edge
 
 Visualisations:
 - [new] Visual feedback when changing volume
