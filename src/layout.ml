@@ -1022,8 +1022,11 @@ struct
       let p = Ui.pane g.ui "log" (x, y, w, h)
 
       let area = (p, 0, margin, -1, -bottom)
-      let table args =
-        Ui.rich_table g.ui "log_tbl" area (rich_table_style 1 true) args
+      let style = rich_table_style 1 true
+      let table args = Ui.rich_table g.ui "log_tbl" area style args
+      let mouse args = Ui.rich_table_mouse g.ui area style args
+      let drag args = Ui.rich_table_drag g.ui area style args
+
       let error_box () = Ui.box g.ui area (Ui.error_color g.ui)
 
       module Button =

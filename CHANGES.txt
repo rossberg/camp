@@ -1,8 +1,9 @@
 === 0.9.9 (WIP) ===
 
 TODO for split:
-* drag & drop on log
+* only save most recent view in dirs
 * manual
+* clean up debug messages (excess, fixup, split, join, rotate)
 
 Control:
 - [fix] Interference between navigation keys and File Selector input field

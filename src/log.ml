@@ -14,12 +14,13 @@ type t =
   mutable on_completion : t -> unit;
   mutable on_click : t -> int -> unit;
   mutable on_menu : t -> int option * int option -> unit;
+  mutable on_drop : t -> int -> (string array -> unit) option;
 }
 
 
 (* Constructor *)
 
-let make heading columns on_completion on_click on_menu =
+let make heading columns on_completion on_click on_drop on_menu =
   {
     table = Table.make 0;
     columns;
@@ -31,6 +32,7 @@ let make heading columns on_completion on_click on_menu =
     on_completion;
     on_click;
     on_menu;
+    on_drop;
   }
 
 
@@ -53,6 +55,9 @@ let text log i j =
   match Iarray.get (snd log.table.entries.(i)) j with
   | `Text s -> s
   | `Image _ -> raise (Invalid_argument "Log.text")
+
+let color log i =
+  fst log.table.entries.(i)
 
 let complete log =
   let on_completion = log.on_completion in

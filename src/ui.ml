@@ -1633,42 +1633,45 @@ let draw_table ui area gw ch ph cols rows hscroll =
   let cx = ref (x + mw - hscroll) in
   Iarray.iteri (fun i (cw, align) ->
     let cw = fix_w flex cw in
-    let cw' = min cw (x + w - mw - !cx) in
-    let left = max !cx (x + mw) in
-    Draw.clip ui.win left y (cw' - max 0 (left - !cx)) h;
-    Iarray.iteri (fun j (fg, inv, contents) ->
-      let cy = y + j * rh + ph in
-      let bg = if j mod 2 = 0 then `Black else `Gray 0x20 in
-      let fg, bg = if inv = `Inverted then bg, fg else fg, bg in
-      (match Iarray.get contents i with
-      | `Text text ->
-        let tw = Draw.text_width ui.win ch font text in
-        let dx =
-          match align with
-          | `Left -> 0
-          | `Center -> (cw - tw) / 2
-          | `Right ->
-            (* Add extra padding if back to back with a left-aligned column *)
-            cw - tw -
-              ( if i + 1 < Iarray.length cols
-                && snd (Iarray.get cols (i + 1)) = `Left then 4 else 0 )
-        in
-        Draw.text ui.win (!cx + max 0 dx) cy ch fg font text;
-        if tw >= cw then
-        (
-          let rw = min cw 16 in
-          Draw.gradient ui.win (!cx + cw - rw) cy rw ch
-            (`Trans (bg, 0)) `Horizontal bg;
+    if !cx + cw >= x && !cx <= x + w - mw then
+    (
+      let cx' = max !cx (x + mw) in  (* cut off at left border *)
+      let cw' = min cw (x + w - mw - !cx) in  (* cut off at right border *)
+      Draw.clip ui.win cx' y (cw' - max 0 (cx' - !cx)) h;
+      Iarray.iteri (fun j (fg, inv, contents) ->
+        let cy = y + j * rh + ph in
+        let bg = if j mod 2 = 0 then `Black else `Gray 0x20 in
+        let fg, bg = if inv = `Inverted then bg, fg else fg, bg in
+        (match Iarray.get contents i with
+        | `Text text ->
+          let tw = Draw.text_width ui.win ch font text in
+          let dx =
+            match align with
+            | `Left -> 0
+            | `Center -> (cw - tw) / 2
+            | `Right ->
+              (* Add extra padding if back to back with a left-aligned column *)
+              cw - tw -
+                ( if i + 1 < Iarray.length cols
+                  && snd (Iarray.get cols (i + 1)) = `Left then 4 else 0 )
+          in
+          Draw.text ui.win (!cx + max 0 dx) cy ch fg font text;
+          if tw >= cw then
+          (
+            let rw = min cw 16 in
+            Draw.gradient ui.win (!cx + cw - rw) cy rw ch
+              (`Trans (bg, 0)) `Horizontal bg;
+          )
+        | `Image img ->
+          let iw, ih = Image.size img in
+          let q = float cw /. float ch in
+          let iq = float iw /. float ih in
+          let ih' = int_of_float (float ih *. iq /. q) in
+          Draw.image_part ui.win !cx cy cw ch 0 0 iw ih' 0.0 img;
         )
-      | `Image img ->
-        let iw, ih = Image.size img in
-        let q = float cw /. float ch in
-        let iq = float iw /. float ih in
-        let ih' = int_of_float (float ih *. iq /. q) in
-        Draw.image_part ui.win !cx cy cw ch 0 0 iw ih' 0.0 img;
-      )
-    ) rows;
-    Draw.unclip ui.win;
+      ) rows;
+      Draw.unclip ui.win;
+    );
     cx := !cx + cw + gw;
   ) cols
 

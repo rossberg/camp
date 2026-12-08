@@ -14,6 +14,7 @@ type t =
   mutable on_completion : t -> unit;
   mutable on_click : t -> int -> unit;
   mutable on_menu : t -> int option * int option -> unit;
+  mutable on_drop : t -> int -> (string array -> unit) option;
 }
 
 
@@ -21,6 +22,7 @@ type t =
 
 val make : Ui.heading option -> Ui.column iarray ->
   (t -> unit) -> (t -> int -> unit) ->
+  (t -> int -> (string array -> unit) option) ->
   (t -> int option * int option -> unit) -> t
 
 
@@ -33,6 +35,7 @@ val update : t -> int -> entry -> unit
 val remove : t -> int -> int -> unit
 
 val text : t -> int -> int -> string
+val color : t -> int -> Ui.color
 
 val complete : t -> unit
 

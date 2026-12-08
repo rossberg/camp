@@ -54,14 +54,17 @@ val drag_on_library : State.t -> unit
 val drag_on_browser : State.t -> section -> unit
 val drag_on_tracks : State.t -> section -> unit
 val drag_on_tracks_error : State.t -> Library.section -> unit
+val drag_on_log : State.t -> Log.t -> unit
 
 val drop_on_playlist : State.t -> Data.track array -> unit
 val drop_on_library : State.t -> Data.track array -> unit
 val drop_on_browser : State.t -> section -> Data.track array -> unit
 val drop_on_tracks : State.t -> section -> Data.track array -> unit
+val drop_on_log : State.t -> Log.t -> Data.track array -> unit
 
 val external_drop_on_playlist : State.t -> unit
 val external_drop_on_tracks : State.t -> section -> unit
+val external_drop_on_log : State.t -> Log.t -> unit
 
 val set_drop_cursor : State.t -> bool -> unit
 

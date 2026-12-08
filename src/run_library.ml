@@ -1470,7 +1470,9 @@ let run_log (st : state) =
     (* Right-click: run menu handler; ignore possible selection change *)
     Table.deselect_all log.table;
     log.on_menu log loc;
-  )
+  );
+
+  Run_view.external_drop_on_log st log
 
 
 (* Info pane *)
@@ -1681,10 +1683,6 @@ let run (st : state) =
       let minh = Geometry.section_min_h geo in
       let miny = (i + 1) * minh in
       let maxy = Geometry.library_h geo - (n - i - 1) * minh in
-if (y < miny) || (y > maxy) then
-Printf.eprintf "[%d] y=%d min=%d max=%d\n%!" i y miny maxy;
-assert (y >= miny);
-assert (y <= maxy);
       let y1', _ = DividerUi.left y miny maxy in
       let y2', _ = DividerUi.right y miny maxy in
       let (w', y3'), _ =
@@ -1693,11 +1691,6 @@ assert (y <= maxy);
           (-1, -1) (-1, -1)
       in
       DividerUi.bar ();
-
-let fr = Api.Draw.frame (Ui.window geo.ui) in
-if y1' <> y then Printf.eprintf "(frame %d) %d: height1 %d->%d(%d,%d)\n%!" fr i y y1' miny maxy;
-if y2' <> y then Printf.eprintf "(frame %d) %d: height2 %d->%d(%d,%d)\n%!" fr i y y2' miny maxy;
-if y3' <> y then Printf.eprintf "(frame %d) %d: height3 %d->%d(%d,%d)\n%!" fr i y y3' miny maxy;
 
       let y' =
         if y1' <> y then y1' else

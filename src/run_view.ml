@@ -137,6 +137,7 @@ sig
     val select_invert : table -> unit
   end
 
+  val name : string
   val it : t
   val sec_opt : section option
   val tab : table
@@ -192,6 +193,7 @@ type view = (module View)
 let playlist_view (st : state) : view =
   let (module WindowUi) = Option.get st.layout in
   (module struct
+    let name = "playlist"
     include Playlist
     module Select = Playlist
     type table = t
@@ -220,6 +222,7 @@ let tracks_view (st : state) (sec : section) : view =
   let (module WindowUi) = Option.get st.layout in
   let (module SectionUi) = WindowUi.Library.sections.(sec.index) in
   (module struct
+    let name = "tracks"
     include Library
     type t = section
     module Select = Library
@@ -261,6 +264,7 @@ let albums_view (st : state) (sec : section) : view =
   let (module WindowUi) = Option.get st.layout in
   let (module SectionUi) = WindowUi.Library.sections.(sec.index) in
   (module struct
+    let name = "albums"
     include Library
     type t = section
     module Select = Table
@@ -302,6 +306,7 @@ let artists_view (st : state) (sec : section) : view =
   let (module WindowUi) = Option.get st.layout in
   let (module SectionUi) = WindowUi.Library.sections.(sec.index) in
   (module struct
+    let name = "artists"
     include Library
     type t = section
     module Select = Table
@@ -433,6 +438,7 @@ let drop_on_tracks (st : state) sec tracks =
   && Library.current_is_plain_playlist sec then
     drop st tracks (library_mouse st sec) (tracks_view st sec)
 
+
 let drag_on_browser (st : state) (sec : section) =
   let geo = st.geometry in
   if geo.library_shown then
@@ -488,16 +494,104 @@ let drop_on_browser (st : state) (sec : section) tracks =
     ) (SectionUi.Browser.mouse [||] browser)
   )
 
+
+let drag_on_log (st : state) (log : Log.t) =
+  let (module WindowUi) = Option.get st.layout in
+  let module LogUi = WindowUi.Library.Log in
+  Option.iter (function
+    | (Some i, _) ->
+      if log.on_drop log i <> None then
+        Ui.delay st.geometry.ui (fun () -> LogUi.drag `Inside log.table)
+    | _ -> ()
+  ) (LogUi.mouse [||] log.table)
+
+let drop_on_log (st : state) (log : Log.t) tracks =
+  let (module WindowUi) = Option.get st.layout in
+  let module LogUi = WindowUi.Library.Log in
+  Option.iter (function
+    | (Some i, _) ->
+      Option.iter (fun f ->
+        f (Array.map (fun (track : Data.track) -> track.path) tracks)
+      ) (log.on_drop log i)
+    | _ -> ()
+  ) (LogUi.mouse [||] log.table)
+
+
 let drag_on_library (st : state) =
   iter_visible_sections st (fun sec ->
     drag_on_browser st sec;
     drag_on_tracks st sec;
-  )
+  );
+  Option.iter (drag_on_log st) st.library.log
 
 let drop_on_library (st : state) tracks =
   iter_visible_sections st (fun sec ->
     drop_on_browser st sec tracks;
     drop_on_tracks st sec tracks;
+  );
+  Option.iter (fun log ->
+    drop_on_log st log tracks;
+  ) st.library.log
+
+
+let droppable_on_playlist (st : state) =
+  let (module WindowUi) = Option.get st.layout in
+  Geometry.playlist_shown st.geometry &&
+    WindowUi.Playlist.mouse [||] st.playlist.table <> None
+
+let droppable_on_section (st : state) (sec : section) =
+  sec.index < st.geometry.library_split &&
+  let (module WindowUi) = Option.get st.layout in
+  let (module SectionUi) = WindowUi.Library.sections.(sec.index) in
+  (
+    Library.current_is_plain_playlist sec &&
+      library_mouse st sec sec.tracks <> None
+    ||
+    match SectionUi.Browser.mouse [||] sec.browser with
+    | Some (Some i, _) -> Data.is_playlist sec.browser.entries.(i)
+    | _ -> false
+  )
+
+let droppable_on_library (st : state) =
+  Geometry.library_shown st.geometry &&
+    Array.exists (droppable_on_section st) st.library.sections
+
+let droppable_on_log (st : state) (log : Log.t) =
+  let (module WindowUi) = Option.get st.layout in
+  let module LogUi = WindowUi.Library.Log in
+  Option.exists (function
+    | (Some i, _) -> log.on_drop log i <> None
+    | _ -> false
+  ) (LogUi.mouse [||] log.table)
+
+let set_drop_cursor (st : state) outside =
+  let geo = st.geometry in
+  let win = Ui.window geo.ui in
+  let lib = st.library in
+  let (module WindowUi) = Option.get st.layout in
+  let droppable =
+    droppable_on_playlist st ||
+    droppable_on_library st ||
+    Option.exists (droppable_on_log st) lib.log
+  in
+  Api.Mouse.set_cursor win (if droppable then `Point else `Blocked);
+  if outside then
+  (
+    Ui.delay geo.ui (fun () ->
+      let mx, my = Api.Mouse.pos win in
+      let color = `Trans (`White, 0xb0) in
+      let r = Geometry.smin geo 10 in
+      let h = Geometry.smin geo 20 in
+      let w = Geometry.smin geo 2 in
+      Api.Draw.fill_circ win (mx - r) (my - (r * 3/4)/2) r (r * 3/4) color;
+      Api.Draw.fill_rect win (mx - w) (my - h) w h color;
+(*
+      for i = 0 to 3 do
+       let r = Geometry.smin geo (6 + 3 * i) in
+       Api.Draw.fill_ring win (mx - r) (my - r) (2 * r) 2 color
+      done
+*)
+    )
   )
 
 
@@ -541,16 +635,17 @@ let expand_paths (st : state) sec_opt paths =
   List.iter add_path paths;
   Array.of_list (List.rev !tracks)
 
-let external_drop drop_on (st : state) sec_opt (module View : View) =
+let external_drop drop_on (st : state) sec_opt =
   let dropped = Api.Files.dropped (Ui.window st.geometry.ui) in
   if dropped <> [] then
     drop_on st (expand_paths st sec_opt dropped)
 
 let external_drop_on_playlist st =
-  external_drop drop_on_playlist st None (playlist_view st)
+  external_drop drop_on_playlist st None
 let external_drop_on_tracks st sec =
   external_drop (fun st -> drop_on_tracks st sec) st (Some sec)
-    (tracks_view st sec)
+let external_drop_on_log st log =
+  external_drop (fun st -> drop_on_log st log) st None
 
 
 type queue_mode = [`Jump | `Queue | `QueueAndJump | `Replace]
@@ -610,50 +705,6 @@ let queue_on_playlist st tracks mode =
 
 let external_queue_on_playlist st paths mode =
   queue_on_playlist' st (expand_paths st None paths) mode
-
-
-let set_drop_cursor (st : state) outside =
-  let geo = st.geometry in
-  let win = Ui.window geo.ui in
-  let pl = st.playlist in
-  let lib = st.library in
-  let (module WindowUi) = Option.get st.layout in
-  let droppable =
-    Geometry.playlist_shown geo && (
-      (* over playlist *)
-      WindowUi.Playlist.mouse [||] pl.table <> None
-    ) ||
-    Geometry.library_shown geo && Array.exists (fun (sec : section) ->
-      let (module SectionUi) = WindowUi.Library.sections.(sec.index) in
-      (* over editable library playlist view? *)
-      Library.current_is_plain_playlist sec &&
-        library_mouse st sec sec.tracks <> None
-      ||
-      (* over browser entry that is a playlist? *)
-      match SectionUi.Browser.mouse [||] sec.browser with
-      | Some (Some i, _) -> Data.is_playlist sec.browser.entries.(i)
-      | _ -> false
-    ) lib.sections
-  in
-  Api.Mouse.set_cursor win (if droppable then `Point else `Blocked);
-  if outside then
-  (
-    Ui.delay geo.ui (fun () ->
-      let mx, my = Api.Mouse.pos win in
-      let color = `Trans (`White, 0xb0) in
-      let r = Geometry.smin geo 10 in
-      let h = Geometry.smin geo 20 in
-      let w = Geometry.smin geo 2 in
-      Api.Draw.fill_circ win (mx - r) (my - (r * 3/4)/2) r (r * 3/4) color;
-      Api.Draw.fill_rect win (mx - w) (my - h) w h color;
-(*
-      for i = 0 to 3 do
-       let r = Geometry.smin geo (6 + 3 * i) in
-       Api.Draw.fill_ring win (mx - r) (my - r) (2 * r) 2 color
-      done
-*)
-    )
-  )
 
 
 (* Web search menus *)
@@ -735,7 +786,7 @@ let error_flash (st : state) =
   let (module WindowUi) = Option.get st.layout in
   WindowUi.Library.Log.error_box ()
 
-let modify ops (st : state) sec_opt dir on_start on_pl on_pick menu =
+let modify ops (st : state) sec_opt dir on_start on_pl on_click on_drop menu =
   ignore (Domain.spawn (fun () ->
     let modifications = ref Map.empty in
     let started = ref None in
@@ -835,92 +886,87 @@ let modify ops (st : state) sec_opt dir on_start on_pl on_pick menu =
       ops.final b;
     in
 
+    let handle log f j =
+      if not !ready then (error_flash st; None) else
+      let i = find_super_entry log j in
+      let pl, pos = pl_path_pos log i in
+      let dir', items, items' = Map.find pl !modifications in
+      let logops =
+        { update_info = (fun s -> log.info <- s);
+          update_modifications = update_modifications pl pos;
+          update_log = update_log log i pl pos (item_path log i);
+        }
+      in
+      Some (
+        (pl, i),
+        f logops (Option.get !started) pl pos
+          (ops.nth_item items pos) (i <> j) (Log.color log i)
+          (ops.item_path (ops.nth_item items' pos)) (item_path' log j)
+      )
+    in
+
     let log = Log.make (Some heading) columns (close true)
       (fun log j ->  (* on_click *)
-        (* Click on log entry: pick choice if available *)
         if Api.Mouse.is_pressed `Left then
-        if not !ready then error_flash st else
-        let i = find_super_entry log j in
-        let pl, pos = pl_path_pos log i in
-        let dir', items, items' = Map.find pl !modifications in
-        let logops =
-          { update_info = (fun s -> log.info <- s);
-            update_modifications = update_modifications pl pos;
-            update_log = update_log log i pl pos (item_path log i);
-          }
-        in
-        on_pick logops (Option.get !started) pl pos
-          (ops.nth_item items pos) (ops.item_path (ops.nth_item items' pos))
-          (item_path' log j)
+          ignore (handle log on_click j)
+      )
+      (fun log j ->  (* on_drop *)
+        Option.join (Option.map snd (handle log on_drop j))
       )
       (fun log (j_opt, _) ->  (* on_menu *)
-        if not !ready then error_flash st else
         Option.iter (fun j ->
-          (* Right-click on log entry: open context menu *)
-          let lib = st.library in
-          let i = find_super_entry log j in
-          let pl, pos = pl_path_pos log i in
-          let c = Ui.text_color st.geometry.ui in
-          let text1 = Log.text log i from_col in
-          let text = if text1 <> "" then text1 else Log.text log i to_col in
-          let search = search_of_name File.(remove_extension (name text)) in
-          Table.select log.table j j;
-          let dir', items, items' = Map.find pl !modifications in
-          let logops =
-            { update_info = (fun s -> log.info <- s);
-              update_modifications = update_modifications pl pos;
-              update_log = update_log log i pl pos (item_path log i);
-            }
-          in
-          let menu =
-            menu logops (Option.get !started) pl pos
-              (ops.nth_item items pos) (ops.item_path (ops.nth_item items' pos))
-              (item_path' log j)
-          in
-          Run_popup.command_menu st (Iarray.concat
-          [
-            Iarray.map (fun (entry, f) ->
-              entry, fun () -> Table.deselect_all log.table; f ()
-            ) menu;
-            if menu = [||] then [||] else
-            [|
-              `Separator, ignore;
-            |];
-            if not ops.show_path then [||] else
-            [|
-              `Entry (c, "Show Playlist", Layout.KeyBind.na, true),
-              (fun () ->
-                Table.deselect_all log.table;
-                let dir_opt = Library.find_dir lib pl in
-                Option.iter (fun dir ->
+          handle log menu j |> Option.iter (fun ((pl, i), menu) ->
+            Table.select log.table j j;
+            let lib = st.library in
+            let text1 = Log.text log i from_col in
+            let text = if text1 <> "" then text1 else Log.text log i to_col in
+            let search = search_of_name File.(remove_extension (name text)) in
+            let c = Ui.text_color st.geometry.ui in
+            Run_popup.command_menu st (Iarray.concat
+            [
+              Iarray.map (fun (entry, f) ->
+                entry, fun () -> Table.deselect_all log.table; f ()
+              ) menu;
+              if menu = [||] then [||] else
+              [|
+                `Separator, ignore;
+              |];
+              if not ops.show_path then [||] else
+              [|
+                `Entry (c, "Show Playlist", Layout.KeyBind.na, true),
+                (fun () ->
+                  Table.deselect_all log.table;
+                  let dir_opt = Library.find_dir lib pl in
+                  Option.iter (fun dir ->
+                    let sec = Option.value sec_opt ~default: lib.sections.(0) in
+                    Library.fold_dir sec dir false;
+                    Option.iter (Library.select_dir sec)
+                      (Library.find_entry_dir sec dir);
+                  ) dir_opt;
+                  close false log;
+                );
+                `Separator, ignore;
+              |];
+              Iarray.init (Iarray.length lib.root.children + 1) (fun k ->
+                let dir =
+                  if k = 0 then lib.root else
+                  Iarray.get lib.root.children (k - 1)
+                in
+                `Entry (c, "Search in " ^ dir.name, Layout.KeyBind.na, true),
+                fun () ->
+                  Table.deselect_all log.table;
                   let sec = Option.value sec_opt ~default: lib.sections.(0) in
-                  Library.fold_dir sec dir false;
                   Option.iter (Library.select_dir sec)
                     (Library.find_entry_dir sec dir);
-                ) dir_opt;
-                close false log;
+                  Library.set_search sec
+                    (String.concat " " (List.map Query.quote search));
+                  close false log;
               );
-              `Separator, ignore;
-            |];
-            Iarray.init (Iarray.length lib.root.children + 1) (fun k ->
-              let dir =
-                if k = 0 then lib.root else
-                Iarray.get lib.root.children (k - 1)
-              in
-              `Entry (c, "Search in " ^ dir.name, Layout.KeyBind.na, true),
-              fun () ->
-                Table.deselect_all log.table;
-                let sec = Option.value sec_opt ~default: lib.sections.(0) in
-                Option.iter (Library.select_dir sec)
-                  (Library.find_entry_dir sec dir);
-                Library.set_search sec
-                  (String.concat " " (List.map Query.quote search));
-                close false log;
-            );
-            match web_search_entries st search with
-            | [||] -> [||]
-            | entries -> Iarray.append [|`Separator, ignore|] entries
-          ])
+              match web_search_entries st search with
+              | [||] -> [||]
+              | entries -> Iarray.append [|`Separator, ignore|] entries
+            ])
+          )
         ) j_opt
       )
     in
@@ -1040,8 +1086,9 @@ let modify_simple f ops (st : state) sec dir =
       in
       if !count <> old_count then logops.extend_modifications items'
     )
-    (fun _ _ _ _ _ _ _ -> ())  (* on_pick *)
-    (fun _ _ _ _ _ _ _ -> [||])  (* menu *)
+    (fun _ _ _ _ _ _ _ _ _ -> ())  (* on_click *)
+    (fun _ _ _ _ _ _ _ _ _ -> None)  (* on_drop *)
+    (fun _ _ _ _ _ _ _ _ _ -> [||])  (* menu *)
 
 let modify_absolute st = modify_simple M3u.absolute_path st
 let modify_relative st = modify_simple M3u.relative_path st
@@ -1051,6 +1098,9 @@ let modify_portable st =
 
 let modify_repair ops (st : state) sec dir =
   let success, fail, fuzzy = ref 0, ref 0, ref 0 in
+  let success_color = Ui.text_color st.geometry.ui in
+  let fuzzy_color = Ui.warn_color st.geometry.ui in
+  let fail_color = Ui.error_color st.geometry.ui in
   let info () =
     let ss =
       (if !success = 0 then [] else [fmt "%d entries repairable" !success]) @
@@ -1058,28 +1108,47 @@ let modify_repair ops (st : state) sec dir =
       (if !fail = 0 then [] else [fmt "%d entries not found" !fail])
     in String.concat ", " ss
   in
-  let unpick logops _map _base_path item item_path =
+  let unpick logops _map _base_path item c item_path' =
+    assert (c = success_color);
     decr success; incr fuzzy;
-    let c = Ui.warn_color st.geometry.ui in
     logops.update_info (info ());
-    logops.update_log c "(skipping)" [] c [item_path];
+    logops.update_log fuzzy_color "(skipping)" [] fuzzy_color [item_path'];
     logops.update_modifications (ops.set_item_path item (ops.item_path item))
   in
-  let pick logops map base_path item item_path item_path' =
-    if Library.repair_path map base_path item_path <> `Ok then
+  let pick logops map base_path item c item_path item_path' =
+    if c <> success_color then
     (
-      incr success; decr fuzzy;
+      incr success; decr (if c = fuzzy_color then fuzzy else fail);
       logops.update_info (info ());
     );
-    let c1 = Ui.text_color st.geometry.ui in
-    let c2 = Ui.warn_color st.geometry.ui in
-    logops.update_log c1 item_path' [item_path'] c2
+    logops.update_log success_color item_path' [item_path'] fuzzy_color
       (if ops.item_path item = item_path then [] else [item_path]);
     logops.update_modifications (ops.set_item_path item item_path')
   in
-  let load logops map base_path item item_path =
+  let choices logops map base_path item c item_path item_paths' =
+    match item_paths' with
+    | [] -> ()
+    | [item_path'] ->
+      pick logops map base_path item c item_path item_path'
+    | _ ->
+      if c = fail_color then
+      (
+        incr fuzzy; decr fail;
+        logops.update_info (info ());
+      );
+      logops.update_log fuzzy_color "(unresolved)" [] fuzzy_color item_paths'
+  in
+  let paste logops map base_path item c item_path =
+    Option.iter (fun m3u ->
+      let item_paths' =
+        List.filter Data.is_track_path (M3u.(parse Native m3u)) in
+      if item_paths' = [] then error_flash st else
+      choices logops map base_path item c item_path item_paths'
+    ) (Api.Clipboard.read (Ui.window st.geometry.ui))
+  in
+  let load logops map base_path item c item_path =
     Run_filesel.filesel st `File `Read "" "" (fun item_path' ->
-      pick logops map base_path item item_path item_path'
+      pick logops map base_path item c item_path item_path'
     )
   in
   modify ops st sec dir
@@ -1117,35 +1186,48 @@ let modify_repair ops (st : state) sec dir =
       in
       if !change then logops.extend_modifications items'
     )
-    (fun logops map path _pos item item_path item_path' ->  (* on_pick *)
+    (fun logops map path _pos item sub c item_path item_path' ->  (* on_click *)
       let base_path = File.dir path in
-      if item_path = item_path' then
-        unpick logops map base_path item item_path
-      else if Library.repair_path map base_path item_path' = `Ok then
-        pick logops map base_path item item_path item_path'
+      if sub then
+        pick logops map base_path item c item_path item_path'
+      else if c = success_color then
+        unpick logops map base_path item c item_path
     )
-    (fun logops map path _pos item item_path item_path' ->  (* menu *)
+    (fun logops map path _pos item sub c item_path item_path' ->  (* on_drop *)
       let base_path = File.dir path in
-      let c = Ui.text_color st.geometry.ui in
-      if item_path = item_path' then
+      if sub then
+        None
+      else
+        Some (fun item_paths' ->
+          choices logops map base_path item c item_path
+            (Array.to_list item_paths')
+        )
+    )
+    (fun logops map path _pos item sub c item_path item_path' ->  (* menu *)
+      let base_path = File.dir path in
+      let col = Ui.text_color st.geometry.ui in
+      if sub then
       [|
-        `Entry (c, "Skip", Layout.KeyBind.na, true),
-        (fun () -> unpick logops map base_path item item_path);
-        `Entry (c, "Load...", Layout.KeyBind.na, true),
-        (fun () -> load logops map base_path item item_path);
+        `Entry (col, "Pick as Replacement", Layout.KeyBind.na, true),
+          (fun () -> pick logops map base_path item c item_path item_path');
       |]
-      else if Library.repair_path map base_path item_path' = `Ok then
+      else if c = success_color then
       [|
-        `Entry (c, "Pick as Replacement", Layout.KeyBind.na, true),
-        fun () ->
-          pick logops map base_path item item_path item_path'
+        `Entry (col, "Skip", Layout.KeyBind.na, true),
+          (fun () -> unpick logops map base_path item c item_path);
+        `Entry (col, "Paste Replacement...", Layout.KeyBind.na,
+          Api.Clipboard.read (Ui.window st.geometry.ui) <> None),
+          (fun () -> paste logops map base_path item c item_path);
+        `Entry (col, "Load Replacement...", Layout.KeyBind.na, true),
+          (fun () -> load logops map base_path item c item_path);
       |]
       else
       [|
-        `Entry (c, "Skip", Layout.KeyBind.na, false),
-          ignore;
-        `Entry (c, "Load...", Layout.KeyBind.na, true),
-          (fun () -> load logops map base_path item item_path);
+        `Entry (col, "Paste Replacement...", Layout.KeyBind.na,
+          Api.Clipboard.read (Ui.window st.geometry.ui) <> None),
+          (fun () -> paste logops map base_path item c item_path);
+        `Entry (col, "Load Replacement...", Layout.KeyBind.na, true),
+          (fun () -> load logops map base_path item c item_path);
       |]
     )
 
@@ -1330,9 +1412,10 @@ let redo (st : state) (module View : View) =
   update_control st
 
 let copy_avail st (module View : View) =
-  accessible st (module View) && View.(num_selected it > 0)
+  accessible st (module View) && View.(Select.num_selected tab > 0)
 let copy (st : state) (module View : View) =
-  let s = Track.to_m3u View.(selected it) in
+  let s =
+    Track.to_m3u View.((if num_selected it > 0 then selected else tracks) it) in
   Api.Clipboard.write (Ui.window st.geometry.ui) s;
   adjust_vscroll st (module View)
 
@@ -1619,14 +1702,9 @@ let list_menu (st : state) view cell_searches row_searches =
         (fun () -> tag st (get_tracks ()) (not all));
       `Entry (c, "Rescan" ^ quant, Layout.KeyBind.rescan, rescan_avail st view),
         (fun () -> rescan st (get_tracks ()));
-    |];
-    if View.(table it) == st.playlist.table then [||] else
-    [|
       `Separator, ignore;
-      `Entry (c, "Reorder as Sorted", Layout.KeyBind.reorder, reorder_avail st view),
-        (fun () -> reorder st view);
-    |];
-    [|
+      `Entry (c, "Copy", Layout.KeyBind.copy, copy_avail st view),
+        (fun () -> copy st view);
       `Separator, ignore;
       `Entry (c, "Select All", Layout.KeyBind.all, select_all_avail st view),
         (fun () -> select_all st view);
@@ -1673,7 +1751,7 @@ let list_menu (st : state) view cell_searches row_searches =
 let edit_menu (st : state) view cell_searches row_searches pos_opt =
   let module View = (val view : View) in
   let geo = st.geometry in
-  let sec = Option.get View.sec_opt in
+  let sec = st.library.sections.(st.geometry.library_split - 1) in
   let (module WindowUi) = Option.get st.layout in
   let (module SectionUi) = WindowUi.Library.sections.(sec.index) in
   let module CopyUi = SectionUi.Copy in
@@ -1701,7 +1779,6 @@ let edit_menu (st : state) view cell_searches row_searches pos_opt =
     |];
     if View.(table it) == st.playlist.table then [||] else
     [|
-      `Separator, ignore;
       `Entry (c, "Reorder as Sorted", Layout.KeyBind.reorder, reorder_avail st view),
         (fun () -> reorder st view);
     |];
