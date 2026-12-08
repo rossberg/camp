@@ -36,8 +36,8 @@ type tracks_view = (track, track_attr_ex) view
 
 type views =
 {
+  mutable custom : time;  (* most recent change; 0.0 = non-custom *)
   mutable folded : bool;
-  mutable custom : bool;
   mutable divider_width : int;
   mutable divider_height : int;
   artists : artists_view;
@@ -222,8 +222,8 @@ let tracks_default_view = make_view (Some `Table) tracks_columns tracks_sorting
 
 let default_views =
   {
+    custom = 0.0;
     folded = true;
-    custom = false;
     divider_width = 100;
     divider_height = 100;
     artists = make_view None [||] [];
@@ -259,10 +259,13 @@ let playlist_default_views =
     tracks = make_view (Some `Table) playlist_columns playlist_sorting
   }
 
+let touch_views (views : views) =
+  views.custom <- Unix.gettimeofday ()
+
 let clone_views (views : views) =
   {
+    custom = 0.0;
     folded = true;
-    custom = false;
     divider_width = views.divider_width;
     divider_height = views.divider_height;
     artists = copy_view views.artists;
@@ -630,8 +633,8 @@ struct
   let views full =
     record (fun (x : views) -> [
       "fold", bool x.folded;
-      "custom", bool x.custom;
-    ] @ if not (x.custom || full) then [] else [
+      "custom", bool (x.custom <> 0.0);
+    ] @ if not (x.custom <> 0.0 || full) then [] else [
       "div_w", int x.divider_width;
       "div_h", int x.divider_height;
       "artists", view Data.Print.artist_attr_ex x.artists;
@@ -640,10 +643,15 @@ struct
     ])
 
   let dir (x : dir) =
+    let views' = Array.copy x.view in
+    Array.sort compare views';
+    views false views'.(Array.length views' - 1)  (* save most recent *)
+(*
     if max_sections = 1 then
       views false x.view.(0)
     else
       array (views false) x.view
+*)
 
   let browsers (x : dir) =
     let rec tree i (dir : dir) =
@@ -672,8 +680,9 @@ struct
 
   let views : t -> views =
     record (fun r -> {
+      custom = default 1.0
+        (bool >-> fun b -> if b then 1.0 else 0.0) (r $? "custom");
       folded = bool (r $ "fold");
-      custom = default true bool (r $? "custom");
       divider_width = int (r $ "div_w");
       divider_height = int (r $ "div_h");
       artists = view Data.Parse.artist_attr_ex (r $ "artists");
@@ -684,16 +693,21 @@ struct
   let views_noncustom (views : views) =
     record (fun r ->
       apply (r $? "fold") bool (fun b -> views.folded <- b);
-      apply (r $? "custom") bool (fun b -> views.custom <- b);
+      apply (r $? "custom") bool
+        (fun b -> views.custom <- if b then 1.0 else 0.0);
     )
 
   let dir u (dir : dir) =
+(*
     let us = (array Fun.id ||| Array.make 1) u in
     Array.iteri (fun i ui ->
       if i < max_sections then
       (
+*)
+        let i = 0 in  (* only restore first view, init rest to non-custom *)
+        let ui = u in
         views_noncustom dir.view.(i) ui;
-        if dir.view.(i).custom then
+        if dir.view.(i).custom <> 0.0 then
         (
           let view = dir.view.(i) in
           let view' = views ui in
@@ -702,8 +716,10 @@ struct
           view'.tracks.table <- view.tracks.table;
           dir.view.(i) <- view';
         )
+(*
       )
     ) us
+*)
 
   let browsers u dir =
     let map = Array.map Map.of_list
@@ -730,9 +746,10 @@ let dir_name dir =
       |> Str.global_replace sep_re "%2f"
   in File.(browser_dir // file ^ view_ext)
 
-let save_dir _lib dir =
+let save_dir sec dir =
   let file = dir_name dir in
-  if Array.exists (fun view -> view.custom || not view.folded) dir.view then
+  let view = dir.view.(sec.index) in
+  if view.custom <> 0.0 || not view.folded then
   (
     Storage.save_string file (fun () ->
       Text.print (Print.dir dir)
@@ -758,12 +775,12 @@ let rec load_dir lib (dir : dir) =
     with Text.Syntax_error _ | Text.Type_error as exn ->
       Storage.log_exn "parse" exn ("while loading view state for " ^ dir.path)
   );
-  if Array.exists (fun views -> not views.custom) dir.view then
+  if Array.exists (fun views -> views.custom = 0.0) dir.view then
   (
     Option.iter (fun parent ->
       load_dir lib parent;
       Array.iteri (fun i views ->
-        if not views.custom then
+        if views.custom = 0.0 then
         (
           (* Secondary views inherit from primary, primary ones from parent *)
           let from = if i = 0 then parent else dir in
@@ -772,7 +789,7 @@ let rec load_dir lib (dir : dir) =
       ) dir.view;
     ) (find_parent lib dir);
     Array.iteri (fun i views ->
-      if not views.custom then
+      if views.custom = 0.0 then
       (
         if (is_playlist dir || is_viewlist dir)
         && not (Iarray.exists (fun (x, _) -> x = `Pos) views.tracks.columns) then
@@ -780,7 +797,7 @@ let rec load_dir lib (dir : dir) =
           views.tracks.columns <-
             Iarray.(append [|get playlist_columns 0|] views.tracks.columns);
           views.tracks.sorting <- playlist_sorting @ views.tracks.sorting;
-          views.custom <- true;
+          views.custom <- 0.5;
         )
         else if is_album dir && not (Iarray.exists
           (fun (x, _) -> x = `Track || x = `DiscTrack) views.tracks.columns) then
@@ -788,7 +805,7 @@ let rec load_dir lib (dir : dir) =
           views.tracks.columns <-
             Iarray.(append [|get album_columns 0|] views.tracks.columns);
           views.tracks.sorting <- album_sorting @ views.tracks.sorting;
-          views.custom <- true;
+          views.custom <- 0.5;
         )
       )
     ) dir.view
@@ -1390,7 +1407,7 @@ let move_dir sec dir pos pos' =
 let reverse_dir sec dir =
   let n = Iarray.length dir.children in
   dir.children <- Iarray.init n (fun i -> dir.children.$(n - i - 1));
-  save_dir sec.library dir;
+  save_dir sec dir;
   refresh_all_browsers sec.library
 
 let rec has_playlist_dir dir =
@@ -1778,7 +1795,7 @@ let default_views sec =
     let view = make_views_for' lib current.path in
     view.folded <- current.view.(sec.index).folded;
     current.view.(sec.index) <- view;
-    save_dir lib current;
+    save_dir sec current;
   ) sec.current
 
 let template_views sec =
@@ -1792,26 +1809,28 @@ let template_views sec =
     else
       set_views_dir_default
     ) sec.library current.view.(sec.index);
-    save_dir sec.library current;
+    save_dir sec current;
   ) sec.current
 
-let inherit_views sec custom deep =
+let inherit_views sec deep =
   Option.iter (fun (current : dir) ->
     Iarray.iter (
       (if deep then Data.iter_dir else (@@)) (fun dir ->
-        dir.view.(sec.index).custom <- custom;
-        save_dir sec.library dir;
+        touch_views dir.view.(sec.index);
+        save_dir sec dir;
       )
     ) current.children
   ) sec.current
 
-let propagate_views sec custom deep =
+let propagate_views sec deep =
   Option.iter (fun (current : dir) ->
     Iarray.iter (
       (if deep then Data.iter_dir else Fun.id) (fun dir ->
         update_views dir.view.(sec.index) current.view.(sec.index);
-        dir.view.(sec.index).custom <- custom;
-        save_dir sec.library dir;
+        let custom = current.view.(sec.index).custom in
+        if custom <> 0.0 then
+          touch_views dir.view.(sec.index);
+        save_dir sec dir;
       )
     ) current.children
   ) sec.current
@@ -1823,7 +1842,7 @@ let rec fold_dir sec dir fold =
   if fold <> dir.view.(sec.index).folded then
   (
     dir.view.(sec.index).folded <- fold;
-    save_dir sec.library dir;
+    save_dir sec dir;
     save_browsers sec.library;
     refresh_browser sec;
     if sec.current <> None then

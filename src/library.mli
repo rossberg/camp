@@ -18,8 +18,8 @@ type tracks_view = (track, track_attr_ex) view
 
 type views =
 {
+  mutable custom : time;  (* most recent change; 0.0 = non-custom *)
   mutable folded : bool;
-  mutable custom : bool;
   mutable divider_width : int;
   mutable divider_height : int;
   artists : artists_view;
@@ -220,12 +220,13 @@ val set_search : section -> string -> unit
 val clear_search : section -> unit
 val refresh_search : section -> unit
 
+val touch_views : views -> unit
 val copy_views : section -> unit
 val paste_views : section -> unit
 val default_views : section -> unit
 val template_views : section -> unit
-val inherit_views : section -> bool -> bool -> unit
-val propagate_views : section -> bool -> bool -> unit
+val inherit_views : section -> bool -> unit
+val propagate_views : section -> bool -> unit
 
 val make_viewlist : section -> dir -> string
 

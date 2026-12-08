@@ -221,16 +221,16 @@ let propagate_view_avail _st (sec : section) =
   Iarray.length (Option.get sec.current).children > 0
 
 let propagate_view _st (sec : section) =
-  Library.propagate_views sec true true
+  Library.propagate_views sec true
 
 (*
 let inherit_view_avail (st : state) = propagate_view_avail st
 let inherit_view (st : state) =
-  Library.propagate_views st.library false true
+  Library.propagate_views st.library true
 
 let disinherit_view_avail (st : state) = propagate_view_avail st
 let disinherit_view (st : state) =
-  Library.inherit_views st.library true false
+  Library.inherit_views st.library false
 *)
 
 (*
@@ -239,16 +239,16 @@ let copy_view (st : state) (parent : dir) =
     if parent != current then
     (
       Library.update_views parent.view current.view;
-      parent.view.custom <- true;
+      Library.touch_views parent.view;
       Library.save_dir st.library parent;
     );
     Iarray.iter (fun child ->
       Data.iter_dir (fun dir ->
         Library.update_views child.view parent.view;
-        dir.view.custom <- false;
+        dir.view.custom <- 0.0;
         Library.save_dir st.library dir;
       ) child;
-      child.view.custom <- true;
+      Library.touch_views child.view;
     ) parent.children
   ) st.library.current
 *)
@@ -759,7 +759,7 @@ let run_browser (st : state) (sec : section) =
       (* Click on Artists button: toggle artist pane *)
       Library.error lib (Some sec) "";
       view.artists.shown <- if artists' then Some `Table else None;
-      view.custom <- true;
+      Library.touch_views view;
       if nothing_shown view then
         view.artists.shown <- Some `Table;
       if view.artists.shown = None && Table.has_selection sec.artists then
@@ -781,7 +781,7 @@ let run_browser (st : state) (sec : section) =
       (* Click on Albums button: toggle artist pane *)
       Library.error lib (Some sec) "";
       view.albums.shown <- cycle_shown view.albums.shown;
-      view.custom <- true;
+      Library.touch_views view;
       if nothing_shown view then
         view.albums.shown <- Some `Table;
       if view.albums.shown = None && Table.has_selection sec.albums then
@@ -803,7 +803,7 @@ let run_browser (st : state) (sec : section) =
       (* Click on Tracks button: toggle artist pane *)
       Library.error lib (Some sec) "";
       view.tracks.shown <- cycle_shown view.tracks.shown;
-      view.custom <- true;
+      Library.touch_views view;
       if nothing_shown view then
         view.tracks.shown <- Some `Table;
       if view.tracks.shown = None && Table.has_selection sec.tracks then
@@ -968,7 +968,7 @@ let run_view (st : state) (sec : section)
       Bool.to_int (Api.Key.is_modifier_down `Command) * (-4)
     in
     view.sorting <- Data.insert_sorting prim_attr attr k 4 view.sorting;
-    views.custom <- true;
+    Library.touch_views views;
     Option.iter (Library.save_dir sec) sec.current;
     reorder sec;
 
@@ -982,14 +982,14 @@ let run_view (st : state) (sec : section)
     Library.error lib (Some sec) "";
     view.columns <-
       Iarray.mapi (fun i (attr, _) -> attr, ws.$(i)) view.columns;
-    views.custom <- true;
+    Library.touch_views views;
     Option.iter (Library.save_dir sec) sec.current;
 
   | `Reorder perm ->
     (* Column reordering: update columns *)
     Library.error lib (Some sec) "";
     view.columns <- Data.permute perm view.columns;
-    views.custom <- true;
+    Library.touch_views views;
     Option.iter (Library.save_dir sec) sec.current;
 
   | `Click loc when Api.Mouse.(is_pressed `Left &&
@@ -1339,7 +1339,7 @@ let run_views (st : state) (sec : section) =
         geo.left_widths.(sec.index) <- left_width';
         let abs_width, _ = Geometry.abstract_view_geo geo sec.index in
         dir.view.(sec.index).divider_width <- abs_width;
-        dir.view.(sec.index).custom <- true;
+        Library.touch_views dir.view.(sec.index);
         Library.save_dir sec dir;
       )
     );
@@ -1410,7 +1410,7 @@ let run_views (st : state) (sec : section) =
         geo.upper_heights.(sec.index) <- upper_height';
         let _, abs_height = Geometry.abstract_view_geo geo sec.index in
         dir.view.(sec.index).divider_height <- abs_height;
-        dir.view.(sec.index).custom <- true;
+        Library.touch_views dir.view.(sec.index);
         Library.save_dir sec dir;
       )
     );
