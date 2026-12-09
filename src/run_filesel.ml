@@ -231,7 +231,7 @@ let run (st : state) =
   let dir_file_avail =
     op.kind = `Dir && not fs.dirs.focus && Filesel.current_dir_exists fs in
   let overwrite_avail = file_avail && is_write in
-  let ok_avail = dir_file_avail ||
+  let ok_avail = dir_dir_avail || dir_file_avail ||
     not (dir_avail || overwrite_avail) && (file_avail || is_write && is_valid)
   in
 
@@ -246,6 +246,17 @@ let run (st : state) =
   in
 
   if
+    (* Return on directories view entry *)
+    (* (check first, since this overrides Return behaviour of OK button) *)
+    dir_avail && fs.dirs.focus &&
+    FileselUi.Key.(return1 () || return2 ())
+  then
+  (
+    (* Fold/unfold directory entry *)
+    let dir' = fs.dirs.entries.(Filesel.selected_dir fs) in
+    Filesel.fold_dir fs dir' (not dir'.folded);
+  )
+  else if
     (* Overwrite or OK button, respective key, or double-click *)
     overwrite_avail && (overwrite_button || FileselUi.Key.overwrite2 ()) ||
     ok_avail && (ok_button || FileselUi.Key.ok2 () || ok) ||
@@ -262,16 +273,6 @@ let run (st : state) =
     op.run path;
     Filesel.reset fs;
     geo.filesel_shown <- false;
-  )
-  else if
-    (* Return on directories view entry *)
-    dir_avail && fs.dirs.focus &&
-    FileselUi.Key.(return1 () || return2 ())
-  then
-  (
-    (* Fold/unfold directory entry *)
-    let dir' = fs.dirs.entries.(Filesel.selected_dir fs) in
-    Filesel.fold_dir fs dir' (not dir'.folded);
   )
   else if
     (* Return or double-click on files view directory entry *)
