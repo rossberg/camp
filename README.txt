@@ -688,6 +688,18 @@ field. And this works even with playlists.
   +----------------------------------------
 
 
+3.4.3 Split Browsing
+....................
+
+Sometimes it is useful to have two instances of the browser and views. For
+example, if you editing a playlist in one view and search for tracks in the
+other, or when view is overlayed with the Repair log (Section 3.6).
+
+* To split the browser, select the respective action from its context menu.
+
+* To close one of the instances again, do likewise.
+
+
 3.5 Viewlists
 -------------
 
@@ -722,19 +734,30 @@ understands "smart" playlists, called *viewlists*.
 -----------------------
 
 The context menu on playlist tracks has an item for "repairing" a playlist. It
-goes through all the tracks and checks if their files still exist. Where not, it
-searches the library for a file with the same or a similar name.
+goes through all the tracks and checks if their files still exist. Where not,
+it searches the library for a file with the same or a similar name.
 
 * Once the search is complete, it shows a log of all missing files and whether
   they have been found somewhere else in the library. Ambiguous or inexact
-  matches are shown in yellow. You can click on one of these to pick them as
-  replacement. Inversely, you can unpick (and hence skip) any chosen replacement
-  by clicking on it as well.
+  matches are shown in yellow.
 
-* No regrets: The log is just a preview, if you Cancel nothing will be modified.
+* No regrets: The log is just a preview, if you Cancel, then nothing will be
+  modified.
 
-* If you select OK, all missing entries for which substitutes were found or
-  selected are replaced.
+* The log is interactive, though. You can click on one of the entries of an
+  ambiguous or inexact match to pick them as replacement. Inversely, you can
+  unpick (and hence skip) any chosen replacement by clicking on it.
+
+* Furthermore, you can drag & drop a track onto an entry to pick that as a
+  replacement. If you drop multiple tracks, then they are added as (yet
+  unresolved) replacement choices. This works best when you split the browser
+  into two, to have another instance for search (Section 3.4.3).
+
+* You can also choose to load an arbitrary file as a replacement in the context
+  menu.
+
+* If you select OK, all entries for which substitutes were found or selected
+  get replaced.
 
 * The Repair command is also available in the browser. When requested on a real
   folder (as opposed to a single playlist), it applies to all playlists in that

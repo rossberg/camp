@@ -2,6 +2,7 @@
 
 TODO for split:
 * manual
+* Fix search in log
 
 Control:
 - [fix] Interference between navigation keys and File Selector input field
