@@ -225,7 +225,8 @@ let focus_input fs =
 let selected_dir fs =
   Option.get (Table.first_selected fs.dirs)
 
-let selected_file fs = Table.first_selected fs.files
+let selected_file fs =
+  Table.first_selected fs.files
 
 let select_dir fs i =
   Table.deselect_all fs.dirs;
@@ -280,6 +281,10 @@ let fold_dir fs dir fold =
 
 (* Input *)
 
+let current_dir_path fs =
+  let i = selected_dir fs in
+  fs.dirs.entries.(i).path
+
 let current_file_path fs =
   if fs.input.text = "" then None else
   Some File.(fs.path // fs.input.text)
@@ -288,6 +293,11 @@ let current_file_exists fs =
   match current_file_path fs with
   | None -> false
   | Some path -> File.exists path && not (File.is_dir path)
+
+let current_dir_exists fs =
+  match current_file_path fs with
+  | None -> false
+  | Some path -> File.exists path && File.is_dir path
 
 let current_sel_is_dir fs =
   match selected_file fs with
