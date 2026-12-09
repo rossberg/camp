@@ -78,9 +78,9 @@ and scan =
   file_busy : string option Atomic.t;
   cover_busy : string option Atomic.t;
   completed : path option list Atomic.t;
-  artists_refresh : (bool * (unit -> unit)) option Atomic.t array;
-  albums_refresh : (bool * (unit -> unit)) option Atomic.t array;
-  tracks_refresh : (bool * (unit -> unit)) option Atomic.t array;
+  artists_refresh : (section * bool * (unit -> unit)) option Atomic.t array;
+  albums_refresh : (section * bool * (unit -> unit)) option Atomic.t array;
+  tracks_refresh : (section * bool * (unit -> unit)) option Atomic.t array;
   artists_busy : bool Atomic.t array;
   albums_busy : bool Atomic.t array;
   tracks_busy : bool Atomic.t array;
@@ -105,7 +105,7 @@ and t =
 }
 
 
-let max_sections = 3
+let max_sections = 2
 
 
 (* Modals *)
@@ -303,27 +303,33 @@ let make_views_for lib path : views array =
   Array.init max_sections (fun _ -> make_views_for' lib path)
 
 
-let try_refresh name i action busy =
+(* Refresh Thread *)
+
+let log_refresh sec name status =
+  if !App.debug_refresh then
+    Printf.eprintf "[refresh (%d) %s %s] %s\n%!" sec.index name status
+      (match sec.current with
+      | None -> "(no selection)"
+      | Some dir -> dir.path
+      )
+
+let try_refresh name action busy =
   match Atomic.exchange action None with
   | None -> false
-  | Some (path, f) ->
-    if !App.debug_refresh then
-      Printf.eprintf "[refresh (%d) %s start]\n%!" i name;
+  | Some (sec, _keep_busy, f) ->
+    log_refresh sec name "start";
     (try f () with exn ->
       Storage.log_exn "internal" exn ("refreshing " ^ name ^ " view"));
     Atomic.set busy false;  (* avoid race condition! *)
-    if !App.debug_refresh then
-      Printf.eprintf "[refresh (%d) %s complete]\n%!" i name;
-    Option.iter (fun (keep_busy, _) ->
+    log_refresh sec name "complete";
+    Option.iter (fun (sec, keep_busy, _) ->
       if keep_busy then Atomic.set busy true;
-      if !App.debug_refresh then
-        Printf.eprintf "[refresh (%d) %s continued]\n%!" i name;
+      log_refresh sec name "continued";
     ) (Atomic.get action);
     true
 
 let try_refresh_sections name actions busies =
-  let i = ref (-1) in
-  Array.exists2 (fun a b ->incr i; try_refresh name !i a b) actions busies
+  Array.exists2 (try_refresh name) actions busies
 
 let rec refresher scan () =
   if not (
@@ -632,7 +638,6 @@ struct
 
   let views full =
     record (fun (x : views) -> [
-      "fold", bool x.folded;
       "custom", bool (x.custom <> 0.0);
     ] @ if not (x.custom <> 0.0 || full) then [] else [
       "div_w", int x.divider_width;
@@ -654,14 +659,18 @@ struct
 *)
 
   let browsers (x : dir) =
-    let rec tree i (dir : dir) =
-      (dir.path, dir.view.(i).folded) ::
-      List.concat_map (tree i) (Iarray.to_list dir.children)
+    let entry = function
+      | [|b|] -> bool b
+      | bs -> array bool bs
     in
-    if max_sections = 1 then
-      map bool (tree 0 x)
-    else
-      array (map bool) (Array.init max_sections (fun i -> tree i x))
+    let rec tree (dir : dir) =
+      let tail = List.concat_map tree (Iarray.to_list dir.children) in
+      let folded = Array.map (fun view -> view.folded) dir.view in
+      if Array.for_all Fun.id folded then
+        tail
+      else
+        (dir.path, folded) :: tail
+    in map entry (tree x)
 end
 
 module Parse =
@@ -682,7 +691,7 @@ struct
     record (fun r -> {
       custom = default 1.0
         (bool >-> fun b -> if b then 1.0 else 0.0) (r $? "custom");
-      folded = bool (r $ "fold");
+      folded = true;  (* stored in browser.conf *)
       divider_width = int (r $ "div_w");
       divider_height = int (r $ "div_h");
       artists = view Data.Parse.artist_attr_ex (r $ "artists");
@@ -692,7 +701,6 @@ struct
 
   let views_noncustom (views : views) =
     record (fun r ->
-      apply (r $? "fold") bool (fun b -> views.folded <- b);
       apply (r $? "custom") bool
         (fun b -> views.custom <- if b then 1.0 else 0.0);
     )
@@ -711,6 +719,7 @@ struct
         (
           let view = dir.view.(i) in
           let view' = views ui in
+          view'.folded <- view.folded;
           view'.artists.table <- view.artists.table;
           view'.albums.table <- view.albums.table;
           view'.tracks.table <- view.tracks.table;
@@ -721,15 +730,17 @@ struct
     ) us
 *)
 
-  let browsers u dir =
-    let map = Array.map Map.of_list
-      ((array (map bool) ||| (map bool >-> Array.make 1)) u) in
-    let rec tree i map (dir : dir) =
-      Option.iter (fun b ->
-        if i < Array.length dir.view then dir.view.(i).folded <- b
+  let browsers u =
+    let entry = array bool ||| (bool >-> Array.make 1) in
+    let map = Map.of_list (map entry u) in
+    let rec tree (dir : dir) =
+      Option.iter (fun bs ->
+        for i = 0 to min (Array.length bs) (Array.length dir.view) - 1 do
+          dir.view.(i).folded <- bs.(i)
+        done
       ) (Map.find_opt dir.path map);
-      Iarray.iter (tree i map) dir.children
-    in Array.iteri (fun i map -> tree i map dir) map
+      Iarray.iter tree dir.children
+    in tree
 end
 
 let sep_re = Str.(regexp (quote File.sep))
@@ -762,13 +773,6 @@ let save_dir sec dir =
   if is_viewlist dir then File.save_safe `Bin dir.path dir.search
 
 let rec load_dir lib (dir : dir) =
-  let views = make_views_for lib dir.path in
-  Array.iter2 (fun (new_views : views) (dir_views : views) ->
-    new_views.artists.table <- dir_views.artists.table;
-    new_views.albums.table <- dir_views.albums.table;
-    new_views.tracks.table <- dir_views.tracks.table;
-  ) views dir.view;
-  dir.view <- views;
   Storage.load_string_opt (dir_name dir) (fun s ->
     try
       Parse.dir (Text.parse s) dir
@@ -1338,8 +1342,7 @@ let select_dir sec i =
 
 
 let refresh_browser sec =
-  if !App.debug_refresh then
-    Printf.eprintf "[refresh (%d) browser start]\n%!" sec.index;
+  log_refresh sec "browser" "start";
   let current = sec.current in
   sec.current <- None;
   let rec entries (dir : dir) acc =
@@ -1355,8 +1358,7 @@ let refresh_browser sec =
   Table.set sec.browser (Array.of_list (entries sec.library.root []));
   Table.restore_selection sec.browser (fun dir -> dir.path) (module Set)
     selection;
-  if !App.debug_refresh then
-    Printf.eprintf "[refresh (%d) browser complete]\n%!" sec.index
+  log_refresh sec "browser" "complete"
 
 let refresh_all_browsers lib =
   Array.iter refresh_browser lib.sections
@@ -1621,14 +1623,13 @@ let refresh_tracks ?(busy = true) ?(after = ignore) sec =
   let vscroll_tracks = sec.tracks.vscroll in
   if busy then
   (
-    if !App.debug_refresh then
-      Printf.eprintf "[refresh (%d) tracks queued]\n%!" sec.index;
+    log_refresh sec "tracks" "queued";
     Atomic.set sec.library.scan.tracks_busy.(sec.index) true;
     ignore (Lazy.force selections);
     Table.set sec.tracks [||];
   );
   Atomic.set sec.library.scan.tracks_refresh.(sec.index)
-    (Some (busy, fun () ->
+    (Some (sec, busy, fun () ->
       refresh_tracks_sync' sec (Lazy.force selections);
       Table.set_vscroll sec.tracks vscroll_tracks 1 4;
       after ();
@@ -1640,15 +1641,14 @@ let refresh_albums_tracks ?(busy = true) ?(after = ignore) sec =
   let vscroll_albums = sec.albums.vscroll in
   if busy then
   (
-    if !App.debug_refresh then
-      Printf.eprintf "[refresh (%d) albums queued]\n%!" sec.index;
+    log_refresh sec "albums" "queued";
     Atomic.set sec.library.scan.albums_busy.(sec.index) true;
     ignore (Lazy.force selections);
     Table.set sec.tracks [||];
     Table.set sec.albums [||];
   );
   Atomic.set sec.library.scan.albums_refresh.(sec.index)
-    (Some (busy, fun () ->
+    (Some (sec, busy, fun () ->
       refresh_albums_tracks_sync' sec (Lazy.force selections);
       Table.set_vscroll sec.tracks vscroll_tracks 1 4;
       Table.set_vscroll sec.albums vscroll_albums 1 4;
@@ -1662,8 +1662,7 @@ let refresh_artists_albums_tracks ?(busy = true) ?(after = ignore) sec =
   let vscroll_artists = sec.artists.vscroll in
   if busy && sec.artists.entries = [||] then
   (
-    if !App.debug_refresh then
-      Printf.eprintf "[refresh (%d) artists queued]\n%!" sec.index;
+    log_refresh sec "artists" "queued";
     Atomic.set sec.library.scan.artists_busy.(sec.index) true;
     ignore (Lazy.force selections);
     Table.set sec.tracks [||];
@@ -1671,7 +1670,7 @@ let refresh_artists_albums_tracks ?(busy = true) ?(after = ignore) sec =
     Table.set sec.artists [||];
   );
   Atomic.set sec.library.scan.artists_refresh.(sec.index)
-    (Some (busy, fun () ->
+    (Some (sec, busy, fun () ->
       refresh_artists_albums_tracks_sync' sec (Lazy.force selections);
       Table.set_vscroll sec.tracks vscroll_tracks 1 4;
       Table.set_vscroll sec.albums vscroll_albums 1 4;
@@ -1728,8 +1727,7 @@ let refresh_after_rescan lib =
     Array.iter (fun sec ->
       if Option.exists has_playlist_dir sec.current then
       (
-        if !App.debug_refresh then
-          Printf.eprintf "[refresh (%d) all scheduled]\n%!" sec.index;
+        log_refresh sec "all" "scheduled";
         (* Delay refresh to reduce churn when many scans are queued *)
         sec.refresh_time <- min sec.refresh_time (now +. refresh_delay);
       )
