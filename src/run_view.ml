@@ -939,6 +939,15 @@ let modify ops (st : state) sec_opt dir on_start on_pl on_click on_drop menu =
                 in
                 `Entry (c, "Search in " ^ dir.name, Layout.KeyBind.na, true),
                 fun () ->
+                  if st.geometry.library_split < Library.max_sections then
+                    library_split st (Option.get st.geometry.log_shown);
+                  let i = if st.geometry.log_shown = Some 0 then 1 else 0 in
+                  let sec = lib.sections.(i) in
+                  Option.iter (Library.select_dir sec)
+                    (Library.find_entry_dir sec dir);
+                  Library.set_search sec
+                    (String.concat " " (List.map Query.quote search));
+(*
                   Table.deselect_all log.table;
                   let sec = Option.value sec_opt ~default: lib.sections.(0) in
                   Option.iter (Library.select_dir sec)
@@ -946,6 +955,7 @@ let modify ops (st : state) sec_opt dir on_start on_pl on_click on_drop menu =
                   Library.set_search sec
                     (String.concat " " (List.map Query.quote search));
                   close false log;
+*)
               );
               match web_search_entries st search with
               | [||] -> [||]
