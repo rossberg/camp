@@ -568,11 +568,6 @@ let clamp_sections geo i_d_opt =
     let minh = section_min_h geo in
     for j = 0 to n - 1 do
       geo.section_heights.(j) <- clamp minh (section_max_h geo j) shs.(j)
-;if geo.section_heights.(j) <> shs.(j) then
-Printf.eprintf "    clamp %d %d->%d[%d,%d] libh=%d n=%d min=%d\n%!"
-j shs.(j) geo.section_heights.(j) minh (section_max_h geo j)
-(library_h geo) (geo.library_split - 1) (section_min_w geo)
-;
     done;
     
     (* Excess size *)
@@ -581,21 +576,17 @@ j shs.(j) geo.section_heights.(j) minh (section_max_h geo j)
     (* Start and direction of fix-up *)
     let i, d = Option.value i_d_opt ~default: (n, -1) in
 
-if !dh <> 0 then Printf.eprintf "    excess %d win=%d secs=%d=%s\n%!" !dh (win_h geo) (section_y geo n)
-(String.concat"+"Array.(to_list(map string_of_int (sub geo.section_heights 0 n))));
     for k = 1 to n do
       let j = (i + d*k + n) mod n in
       if !dh > 0 then
       (
         geo.section_heights.(j) <- geo.section_heights.(j) + !dh;
-Printf.eprintf "    fixup %d %+d\n%!" j !dh;
         dh := 0;
       )
       else if !dh < 0 then
       (
         let hi' = max minh (geo.section_heights.(j) + !dh) in
         dh := !dh + geo.section_heights.(j) - hi';
-Printf.eprintf "    fixup %d %+d\n%!" j (hi' - geo.section_heights.(j));
         geo.section_heights.(j) <- hi';
       );
       geo.left_widths.(j) <-
@@ -718,39 +709,7 @@ let clamp_geo geo =
 let change_split geo n i_d_opt =
   if n <> geo.library_split then
   (
-(*
-    let wh = library_h geo in
-    let ahs =
-      Array.mapi (fun i h ->
-        if i < geo.library_split then float h /. float wh else 1.0 /. float n
-      ) (Array.sub geo.section_heights 0 n)
-    in
-    let ratio = Array.fold_left (+.) 0.0 ahs in
-    let ahs' = Array.map (fun ah -> ah /. ratio) ahs in
-
-    let wh' = ref wh in
-    let min_h = section_min_h geo in
-    for i = 0 to n - 2 do
-      let h = max min_h (int_of_float (ahs'.(i) *. float wh)) in
-      geo.section_heights.(i) <- h;
-      wh' := !wh' - h;
-    done;
-    (*assert (!wh' >= min_h);*)
-    geo.section_heights.(n - 1) <- !wh';
-*)
     geo.library_split <- n;
-(*
-    for i = 0 to n - 1 do
-      geo.left_widths.(i) <-
-        clamp (left_min_w geo) (left_max_w geo i) geo.left_widths.(i);
-      geo.upper_heights.(i) <-
-        clamp (upper_min_h geo) (upper_max_h geo i) geo.upper_heights.(i);
-    done;
-*)
-
-Printf.eprintf "  [change_split %d %d %d]\n%!" n
-(Option.value (Option.map fst i_d_opt) ~default: (-10))
-(Option.value (Option.map snd i_d_opt) ~default: 0);
     clamp_sections geo i_d_opt;
   )
 
