@@ -95,7 +95,9 @@ val reorder_files : t -> int -> unit
 val init : t -> unit
 val reset : t -> unit
 
+val current_dir_path : t -> path
 val current_file_path : t -> path option
+val current_dir_exists : t -> bool
 val current_file_exists : t -> bool
 val current_sel_is_dir : t -> bool
 

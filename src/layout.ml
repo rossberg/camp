@@ -1041,9 +1041,11 @@ struct
     (* Keys *)
     module Key =
     struct
-      let return = key KeyBind.ok
+      let return1 = key KeyBind.ok
       let return2 = key KeyBind.ok2
+      let ok1 = key KeyBind.ok
       let ok2 = key KeyBind.ok2
+      let overwrite1 = key KeyBind.overwrite
       let overwrite2 = key KeyBind.overwrite2
     end
 

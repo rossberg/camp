@@ -77,39 +77,54 @@ let run (st : state) =
   in
 
   let dir = Filesel.selected_dir fs in
-  (match FileselUi.Dirs.table dirs pp_entry true with
-  | `None | `Scroll | `Move _ | `Drag _ | `Drop | `Abort -> ()
+  let dir_ok =
+    match FileselUi.Dirs.table dirs pp_entry true with
+    | `None | `Scroll | `Move _ | `Drag _ | `Drop | `Abort -> false
 
-  | `Select ->
-    (* Select dir: refresh file list *)
-    State.focus_filesel st dirs;
-    if Table.num_selected dirs = 0 then
-      Filesel.select_dir fs dir  (* override *)
-    else
-      let dir = dirs.entries.(Filesel.selected_dir fs) in
-      Filesel.set_dir_path fs dir.path;
-
-  | `Fold i ->
-    (* Click on triangle: fold/unfold entry *)
-    let dir = dirs.entries.(i) in
-    Filesel.fold_dir fs dir (not dir.folded)
-
-  | `Click (Some i, _) | `Menu (Some i, _) ->
-    (* Click on dir name: switch view; ignore context menu *)
-    if Api.Mouse.is_pressed `Left then
+    | `Select ->
+      (* Select dir: refresh file list *)
       State.focus_filesel st dirs;
-    if Table.num_selected dirs = 0 then
-      Filesel.select_dir fs dir  (* override *)
-    else
-      let dir = dirs.entries.(i) in
-      Filesel.set_dir_path fs dir.path;
+      if Table.num_selected dirs = 0 then
+        Filesel.select_dir fs dir  (* override *)
+      else
+      (
+        let dir = dirs.entries.(Filesel.selected_dir fs) in
+        Filesel.set_dir_path fs dir.path;
+      );
+      false
 
-  | `Click (None, _) | `Menu (None, _) ->
-    (* Click into empty space: focus; ignore context menu *)
-    State.focus_filesel st dirs;
-    if Table.num_selected dirs = 0 then
-      Filesel.select_dir fs dir;  (* override *)
-  );
+    | `Fold i ->
+      (* Click on triangle: fold/unfold entry *)
+      let dir = dirs.entries.(i) in
+      Filesel.fold_dir fs dir (not dir.folded);
+      State.focus_filesel st fs.dirs;
+      false
+
+    | `Click (Some i, _)
+      when Api.Mouse.(is_pressed `Left && is_double_click `Left) ->
+      (* Double-click on file: change dir or copy to input and accept *)
+      true
+
+    | `Click (Some i, _) | `Menu (Some i, _) ->
+      (* Click on dir name: switch view; ignore context menu *)
+      if Api.Mouse.is_pressed `Left then
+        State.focus_filesel st dirs;
+      if Table.num_selected dirs = 0 then
+        Filesel.select_dir fs dir  (* override *)
+      else
+      (
+        let dir = dirs.entries.(i) in
+        Filesel.set_dir_path fs dir.path;
+      );
+      false
+
+    | `Click (None, _) | `Menu (None, _) ->
+      (* Click into empty space: focus; ignore context menu *)
+      State.focus_filesel st dirs;
+      if Table.num_selected dirs = 0 then
+        Filesel.select_dir fs dir;  (* override *)
+      false
+  in
 
 
   (* Files *)
@@ -206,50 +221,71 @@ let run (st : state) =
   let is_valid = fs.input.text <> "" && fs.input.text.[0] <> '.' in
   let dir_avail =
     fs.dirs.focus || fs.files.focus && Filesel.current_sel_is_dir fs in
-  let file_avail = not dir_avail && Filesel.current_file_exists fs in
+  let file_avail =
+    op.kind = `File && not dir_avail && Filesel.current_file_exists fs in
+(*
+  let dir_file_avail = dir_avail && op.kind = `Dir in
+*)
+  let dir_dir_avail =
+    op.kind = `Dir && fs.dirs.focus in
   let dir_file_avail =
-    op.kind = `Dir && fs.files.focus && Filesel.current_sel_is_dir fs in
+    op.kind = `Dir && not fs.dirs.focus && Filesel.current_dir_exists fs in
   let overwrite_avail = file_avail && is_write in
   let ok_avail = dir_file_avail ||
     not (dir_avail || overwrite_avail) && (file_avail || is_write && is_valid)
   in
 
-  let ok_button () =
-    ok_avail && not FileselUi.(Button.ok (Some true) || Key.ok2 ()) ||
-    not ok_avail && FileselUi.(Button.ok None || Key.ok2 ())
-  and overwrite_button () =
-    not FileselUi.(Button.overwrite (Some true) || Key.overwrite2 ())
+  let overwrite_button =
+    overwrite_avail && not (FileselUi.Button.overwrite (Some true))
+  and ok_button =
+    not overwrite_avail &&
+    if ok_avail then not (FileselUi.Button.ok (Some true))
+    else FileselUi.Button.ok None
+  and cancel_button =
+    FileselUi.Button.cancel (Some false)
   in
 
   if
-    overwrite_avail && overwrite_button () ||
-    not overwrite_avail && ok_button () ||
-    dir_avail && FileselUi.Key.(return () || return2 ()) ||
-    (ok_avail || dir_avail) && ok
+    (* Overwrite or OK button, respective key, or double-click *)
+    overwrite_avail && (overwrite_button || FileselUi.Key.overwrite2 ()) ||
+    ok_avail && (ok_button || FileselUi.Key.ok2 () || ok) ||
+    dir_dir_avail && FileselUi.Key.(overwrite1 () || overwrite2 () || dir_ok)
   then
   (
-    if dir_avail && not dir_file_avail then
-    (
-      (* Return or double-click on directory *)
-      let dir' = fs.dirs.entries.(Filesel.selected_dir fs) in
+    (* Choose file or directory *)
+    let path =
       if fs.dirs.focus then
-        (* Folded directory in dirs view: unfold *)
-        Filesel.fold_dir fs dir' (not dir'.folded)
+        Filesel.current_dir_path fs
       else
-        (* Directory in files view: open *)
-        let file = fs.files.entries.(Option.get (Filesel.selected_file fs)) in
-        Filesel.set_dir_path fs File.(dir'.path // file.name)
-    )
-    else
-    (
-      (* Return, double-click, or OK button on regular file *)
-      op.run (Option.get (Filesel.current_file_path fs));
-      Filesel.reset fs;
-      geo.filesel_shown <- false;
-    )
+        Option.get (Filesel.current_file_path fs)
+    in
+    op.run path;
+    Filesel.reset fs;
+    geo.filesel_shown <- false;
+  )
+  else if
+    (* Return on directories view entry *)
+    dir_avail && fs.dirs.focus &&
+    FileselUi.Key.(return1 () || return2 ())
+  then
+  (
+    (* Fold/unfold directory entry *)
+    let dir' = fs.dirs.entries.(Filesel.selected_dir fs) in
+    Filesel.fold_dir fs dir' (not dir'.folded);
+  )
+  else if
+    (* Return or double-click on files view directory entry *)
+    dir_avail && (fs.files.focus || fs.input.focus) && op.kind <> `Dir &&
+    FileselUi.Key.(return1 () || return2 () || ok)
+  then
+  (
+    (* Open directory *)
+    let dir' = fs.dirs.entries.(Filesel.selected_dir fs) in
+    let file = fs.files.entries.(Option.get (Filesel.selected_file fs)) in
+    Filesel.set_dir_path fs File.(dir'.path // file.name)
   );
 
-  if FileselUi.Button.cancel (Some false) && not ok then
+  if cancel_button && geo.filesel_shown then
   (
     Filesel.reset fs;
     geo.filesel_shown <- false;
