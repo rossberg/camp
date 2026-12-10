@@ -11,6 +11,7 @@ Library:
 - [new] Library can be split into multiple browsing views
 - [new] Context menus include web searches on relevant sites
 - [fix] Crash when currently selected directory is gone after browser refresh
+- [fix] Don't fail filtering or sorting on invalid UTF-8
 - [fix] Snap-back when moving view divider towards the right or bottom edge
 
 Visualisations:

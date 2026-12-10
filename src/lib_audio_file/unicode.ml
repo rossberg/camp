@@ -157,9 +157,19 @@ end
 
 let mapping = Confero_ducet.mapping
 
-let search_key_utf_8 s = Search_key.of_string ~mapping s
-let sort_key_utf_8 s = (Confero.Sort_key.of_string ~mapping s :> string)
-let compare_utf_8 s1 s2 = Confero.collate ~mapping s1 s2
+
+(* Gracefully fail on invalid UTF-8 *)
+let rec search_key_utf_8 s =
+  try Search_key.of_string ~mapping s with Failure _ ->
+    search_key_utf_8 (String.escaped s)
+
+let rec sort_key_utf_8 s =
+  try (Confero.Sort_key.of_string ~mapping s :> string) with Failure _ ->
+    sort_key_utf_8 (String.escaped s)
+
+let rec compare_utf_8 s1 s2 =
+  try Confero.collate ~mapping s1 s2 with Failure _ ->
+    compare_utf_8 (String.escaped s1) (String.escaped s2)
 
 
 let cmap_utf_8 cmap s =
