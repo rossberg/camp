@@ -697,11 +697,11 @@ let resize_while_moved ui (dw, dh) =
     let dx, dy =
       match find_pane ui (mx, my) with
       | Some ((rx, ry, rw, rh), (x, y, w, h)) ->
-        (if rx < 0 || rw < 0 && 2*(mx - x) > w then -dw else 0),
-        (if ry < 0 || rh < 0 && 2*(my - y) > h then -dh else 0)
+        (if rx < 0 || rw < 0 && 2*(mx - x) > w then dw else 0),
+        (if ry < 0 || rh < 0 && 2*(my - y) > h then dh else 0)
       | None ->
-        (if mx < 0 then 0 else -dw),
-        (if my < 0 then 0 else -dh)
+        (if mx < 0 then 0 else dw),
+        (if my < 0 then 0 else dh)
     in
     ui.drag <- Move {anchor = mx + dx, my + dy};  (* adjust mouse anchor *)
     dx, dy

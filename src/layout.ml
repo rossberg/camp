@@ -588,7 +588,7 @@ struct
 
     module Edit =
     struct
-      let p = Ui.pane g.ui "edit" (playlist_x g, -bottom, playlist_w g, bottom)
+      let p = Ui.pane g.ui "edit" (playlist_x g, -bottom, playlist_w g, -1)
 
       let w, h, sep = edit_w g, edit_h g, edit_sep g
 
@@ -676,7 +676,9 @@ struct
 
       (* Browser Pane *)
       let p = Ui.pane g.ui (subowner owner "brow")
-        (section_x g X.i, section_y g X.i, g.browser_width, section_h g X.i)
+        (section_x g X.i, section_y g X.i, g.browser_width,
+          (* Make sure bottom section is treated as bottom-aligned *)
+          if X.i < g.library_split - 1 then section_h g X.i else -1)
 
       let lh = label_h g
       let iw = indicator_w g
@@ -786,7 +788,7 @@ struct
         let x = section_x g X.i + g.browser_width
         let y = section_y g X.i + section_h g X.i - bottom
         let w = extension_w g - g.browser_width
-        let h = bottom
+        let h = -1
         let p = Ui.pane g.ui (subowner owner "msg") (x, y, w, h)
 
         let mw = -2 * edit_w g (* = Copy.x 0 0 *) - sx 4
@@ -916,7 +918,10 @@ struct
           let x = section_x g X.i + g.browser_width
           let y = section_y g X.i
           let w = if g.right_shown.(X.i) then g.left_widths.(X.i) else secw
-          let h = if g.lower_shown.(X.i) then g.upper_heights.(X.i) else sech - bottom
+          let h =
+            if g.lower_shown.(X.i) then g.upper_heights.(X.i) else
+            (* Make sure bottom view is treated as bottom-aligned *)
+            if X.i < g.library_split - 1 then sech - bottom else -bottom
           let p = Ui.pane g.ui owner (x, y, w, h)
           let area = (p, 0, margin, -1, -1)
 
@@ -948,7 +953,10 @@ struct
           let x = Left.x
           let y = Left.y + g.upper_heights.(X.i)
           let w = secw
-          let h = sech - Left.h - bottom
+          let h =
+            (* Make sure bottom view is treated as bottom-aligned *)
+            if X.i < g.library_split - 1 then sech - Left.h - bottom
+            else -bottom
           let p = Ui.pane g.ui owner (x, y, w, h)
           let area = (p, 0, div, -1, -1)
 
@@ -980,7 +988,8 @@ struct
     module MakeDivider (X : sig val i : int end) =
     struct
       let owner = idxowner "sec_div" X.i
-      let px, py, pw, ph = section_x g X.i, section_y g X.i - div, section_w g X.i, 2*div
+      let px, py, pw, ph =
+        section_x g X.i, section_y g X.i - div, section_w g X.i, 2*div
       let p = Ui.pane g.ui owner (px, py, pw, ph)
 
       let left =
@@ -1018,7 +1027,9 @@ struct
       let x = log_x g + g.browser_width
       let y = log_y g
       let w = extension_w g - g.browser_width
-      let h = log_h g
+      let h =
+        (* Make sure bottom view is treated as bottom-aligned *)
+        if g.log_shown <> Some (g.library_split - 1) then log_h g else -bottom
       let p = Ui.pane g.ui "log" (x, y, w, h)
 
       let area = (p, 0, margin, -1, -bottom)

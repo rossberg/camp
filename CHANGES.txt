@@ -17,6 +17,9 @@ Library:
 Visualisations:
 - [new] Visual feedback when changing volume
 
+UI:
+- [fix] Window warp when resizing during cross-screen move, introduced in 0.9.8
+
 
 === 0.9.8 (2026-11-22) ===
 

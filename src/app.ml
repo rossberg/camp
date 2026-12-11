@@ -1,6 +1,7 @@
 let name = "Camp"
 let version = "0.9.9--"
 
+let debug_state = ref false
 let debug_storage = ref false
 let debug_perf = ref false
 let debug_strict = ref false

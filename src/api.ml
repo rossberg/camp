@@ -486,10 +486,15 @@ struct
     in uxy size
   let rect () = let x, y = pos () and w, h = size () in x, y, w, h
 
+  let pre_move = ref (fun _ -> assert false)
+  let post_move = ref (fun _ -> assert false)
+
   let set_pos () x y =
     assert (not !in_frame);
+    let ctxt = !pre_move () in
     Raylib.set_window_position (sx x) (sy y);
-    update ()
+    update ();
+    !post_move ctxt
 
   let set_size () w h =
     assert (not !in_frame);
@@ -500,9 +505,11 @@ struct
 
   let set_rect () x y w h =
     assert (not !in_frame);
+    let ctxt = !pre_move () in
     resizing := true;
     Glfw.set_window_rect (sx x) (sy y) (sx w) (sy h);
-    update ()
+    update ();
+    !post_move ctxt
 
   let set_screen () scr = current_screen := scr
   let set_icon () img = if not is_mac then Raylib.set_window_icon img
@@ -1097,7 +1104,7 @@ type cursor =
 
 module Mouse =
 struct
-(*  let last_win_pos = ref (0, 0) (* store to work around Raylib not updating relative mouse pos on window move *)*)
+  let last_win_pos = ref (0, 0) (* store to work around Raylib/Glfw not updating relative mouse pos on window move *)
   let current_pos = ref (0, 0)  (* work around Raylib mouse pos bug *)
   let last_pos = ref (0, 0)
   let last_press_pos = ref (min_int, min_int)
@@ -1159,6 +1166,19 @@ struct
       | `Resize `NE_SW -> Resize_nesw
       | `Resize `NW_SE -> Resize_nwse
       | `Resize `All -> Resize_all
+
+  let _ = Window.pre_move :=
+    (fun () -> Glfw.(get_window_pos (), get_cursor_pos ()))
+  let _ = Window.post_move :=
+    (fun (win_pos, mouse_pos) ->
+      let win_pos', mouse_pos' = Glfw.(get_window_pos (), get_cursor_pos ()) in
+      match win_pos' <> win_pos, mouse_pos' <> mouse_pos with
+      | true, false ->
+        current_pos := sub !current_pos (sub win_pos' win_pos)
+      | false, true ->
+        Window.(current_pos := add !current_pos (sub mouse_pos' mouse_pos))
+      | _, _ -> ()
+    )
 
   let _ = after_frame_finish :=
     (fun () ->

@@ -360,6 +360,22 @@ and run' (st : state) (x, y, w, h as r) =
       if not (Ui.is_moved geo.ui) then x'', y'' else
       (* Reposition to resize relative to current mouse anchor *)
       let dx, dy = Ui.resize_while_moved geo.ui (w'' - w, h'' - h) in
+
+      if !App.debug_layout then
+      (
+        let win = Ui.window geo.ui in
+        let sx, sy, sw, sh = Api.Screen.rect (Api.Window.screen win) in
+        let mx, my = Api.Mouse.abs_pos win in
+        let mx', my' = Api.Mouse.pos win in
+        Printf.eprintf "[run.screen_change]\n%!";
+        Printf.eprintf "  screen = %d,%d,%d,%d\n%!" sx sy sw sh;
+        Printf.eprintf "  mouse = %d,%d = %d,%d\n%!" mx my mx' my';
+        Printf.eprintf "  rect = %d,%d,%d,%d\n%!" x y w h;
+        Printf.eprintf "  rect' = %d,%d,%d,%d\n%!" x' y' w' h';
+        Printf.eprintf "  rect'' = %d,%d,%d,%d\n%!" x'' y'' w'' h'';
+        Printf.eprintf "  rect''' = %d,%d,%d,%d\n%!" (x' + dx) (y' + dy) w'' h'';
+      );
+
       x' + dx, y' + dy
     in
 
@@ -541,7 +557,7 @@ let start' () =
   let st0 = State.make ui audio in
   let success = State.load st0 in
   let st = if success then st0 else State.make ui audio in
-  if !App.debug_layout then State.dump st [];
+  if !App.debug_state then State.dump st [];
   at_exit (fun () ->
     Api.Audio.pause st.control.audio;
     State.save st;
