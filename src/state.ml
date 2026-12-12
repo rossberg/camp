@@ -288,6 +288,7 @@ let load st =
   st.saved <- Unix.gettimeofday ();
 
   Geometry.init st.geometry;
+  Library.refresh_all st.library;
 
   if st.geometry.playlist_shown then focus_playlist st;
   if st.control.current = None && Playlist.length st.playlist > 0 then

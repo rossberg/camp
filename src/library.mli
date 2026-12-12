@@ -171,6 +171,8 @@ val end_log : t -> unit
 
 val rotate_sections : t -> int -> int -> int -> unit
 
+val refresh_all : t -> unit
+
 
 (* Views *)
 
