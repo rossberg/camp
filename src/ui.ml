@@ -690,7 +690,7 @@ let resize_while_moved ui (dw, dh) =
    * (Breaking this assumption in a pane layout may lead to invariant violations
    * when dragging a window, since the mouse pointer can end up over a different
    * widget after resize!)
-   * TODO: Declare pivot explicitly with pane geometry and check widgets?
+   * TODO: Declare alignment explicitly with pane geometry and check widgets?
    *)
   match ui.drag with
   | Move {anchor = mx, my} ->

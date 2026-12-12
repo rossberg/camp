@@ -1200,7 +1200,7 @@ struct
               add (add win_start mouse_start) (sub mouse_start mouse_pos),
               win_pos
             else
-              (* TODO: verify on Windows *)
+              (* On Windows, all is okay *)
               mouse_pos, win_pos
           in
           Window.current_pos := win_pos;

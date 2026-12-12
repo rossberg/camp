@@ -1,7 +1,8 @@
 === 0.9.9 (WIP) ===
 
-* Check mouse correction with native Move on Windows
-* Check cross-screen dragging on Linux
+This update comes with a more powerful and interactive playlist repair facility
+and the ability to split the Library pane into two instances for easier back
+and forth.
 
 Control:
 - [fix] Interference between navigation keys and File Selector input field

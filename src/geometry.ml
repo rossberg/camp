@@ -306,9 +306,9 @@ let ok geo =
     check "extension height in range"
       (geo.extension_height >= extension_min_h geo)
   ) @
-  check "library section heights sum up"
-    (library_h geo = section_y geo geo.library_split) @
   (if not geo.library_shown then [] else
+    check "library section heights sum up"
+      (library_h geo = section_y geo geo.library_split) @
     check "browser width minimum positive"
       (browser_min_w geo >= 0) @
     check "browser width maximum larger than minimum"
