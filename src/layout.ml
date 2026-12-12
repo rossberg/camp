@@ -670,6 +670,9 @@ struct
 
   module Library =
   struct
+    (* Make sure right extension is treated as right-aligned *)
+    let libw = if extension_left g then -control_w g else -margin
+
     module MakeSection (X : sig val i : int end) =
     struct
       let owner = idxowner "lib" X.i
@@ -882,7 +885,7 @@ struct
       (* View Panes *)
       module View =
       struct
-        let secw = extension_w g - g.browser_width  (* never is 0 *)
+        let secw = libw
         let sech = g.section_heights.(X.i)
         let bottom = Browser.bottom
 
@@ -936,7 +939,7 @@ struct
           let owner = subowner owner "rgt"
           let x = Left.x + g.left_widths.(X.i)
           let y = Left.y
-          let w = secw - g.left_widths.(X.i)
+          let w = secw
           let h = Left.h
           let p = Ui.pane g.ui owner (x, y, w, h)
           let area = (p, div, margin, -1, -1)
@@ -1026,7 +1029,7 @@ struct
 
       let x = log_x g + g.browser_width
       let y = log_y g
-      let w = extension_w g - g.browser_width
+      let w = libw
       let h =
         (* Make sure bottom view is treated as bottom-aligned *)
         if g.log_shown <> Some (g.library_split - 1) then log_h g else -bottom
@@ -1080,8 +1083,8 @@ struct
     struct
       let x = filesel_x g + g.directories_width
       let y = filesel_y g
-      let w = filesel_w g - g.directories_width
-      let h = filesel_h g
+      let w = Library.libw
+      let h = -1
       let p = Ui.pane g.ui "files" (x, y, w, h)
 
       let style = rich_table_style 1 true

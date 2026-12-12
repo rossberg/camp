@@ -1,5 +1,8 @@
 === 0.9.9 (WIP) ===
 
+* Check mouse correction with native Move on Windows
+* Check cross-screen dragging on Linux
+
 Control:
 - [fix] Interference between navigation keys and File Selector input field
 
