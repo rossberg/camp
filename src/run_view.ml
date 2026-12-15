@@ -146,6 +146,7 @@ sig
   val length : t -> int
   val tracks : t -> track array
   val table : t -> (track, Cache.t) Table.t
+  val save_playlist : t -> unit
 
   val num_selected : t -> int
   val first_selected : t -> int option
@@ -1108,7 +1109,7 @@ let modify_repair ops (st : state) sec dir =
     decr success; incr fuzzy;
     logops.update_info (info ());
     logops.update_log fuzzy_color "(skipping)" [] fuzzy_color [item_path'];
-    logops.update_modifications (ops.set_item_path item (ops.item_path item))
+    logops.update_modifications item;  (* map to itself *)
   in
   let pick logops map base_path item c item_path item_path' =
     if c <> success_color then
@@ -1118,7 +1119,7 @@ let modify_repair ops (st : state) sec dir =
     );
     logops.update_log success_color item_path' [item_path'] fuzzy_color
       (if ops.item_path item = item_path then [] else [item_path]);
-    logops.update_modifications (ops.set_item_path item item_path')
+    logops.update_modifications (ops.set_item_path item item_path');
   in
   let choices logops map base_path item c item_path item_paths' =
     match item_paths' with
@@ -1235,8 +1236,12 @@ let modify_dir modify editable st sec dir =
     show_path = not (Data.is_playlist dir);
     editable;
     dir_path = (fun (dir : dir) -> dir.path);
-    load = (fun (dir : dir) -> M3u.parse_ext M3u.Native (File.load `Bin dir.path));
-    save = (fun (dir : dir) _ items' -> File.save_safe `Bin dir.path (M3u.make_ext !Track.m3u_format items'));
+    load = (fun (dir : dir) ->
+      M3u.parse_ext M3u.Native (File.load `Bin dir.path)
+    );
+    save = (fun (dir : dir) _ items' ->
+      File.save_safe `Bin dir.path (M3u.make_ext !Track.m3u_format items')
+    );
     nth_item = List.nth;
     mapi_items = List.mapi;
     exists2_items = List.exists2;
@@ -1262,13 +1267,16 @@ let modify_view modify editable (st : state) (module View : View) all =
     show_path = false;
     editable;
     dir_path = Fun.const "";
-    load = (fun (module View : View) -> View.(if all then tracks it else selected it));
+    load = (fun (module View : View) ->
+      View.(if all then tracks it else selected it)
+    );
     save = (fun (module View : View) tracks tracks' ->
       let map = ref Map.empty in
       Array.iter2 (fun (track : Data.track) (track' : Data.track) ->
         if track.path <> track'.path then map := Map.add track.path track' !map
       ) tracks tracks';
-      View.(replace_map it !map all)
+      View.(replace_map it !map all);
+      View.(save_playlist it);
     );
     nth_item = Array.get;
     mapi_items = Array.mapi;

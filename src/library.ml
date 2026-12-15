@@ -2163,7 +2163,11 @@ let replace_map sec map all =
       match Map.find_opt track.path map with
       | None -> deselect sec i i
       | Some track' ->
-        entries.(i) <- {track' with pos = track.pos};
+        let track'' =
+          if track'.status = `Det then track' else
+          Option.value (find_track sec.library track'.path) ~default: track'
+        in
+        entries.(i) <- {track'' with pos = track.pos};
         select sec i i;
   ) entries
 

@@ -440,6 +440,7 @@ let replace_map pl map all =
       | None -> deselect pl i i
       | Some track' ->
         entries.(i) <- {track' with pos = track.pos};
+        Track.update_if_undet entries.(i);
         select pl i i;
   ) entries
 

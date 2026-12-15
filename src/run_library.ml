@@ -1362,10 +1362,11 @@ let run_views (st : state) (sec : section) =
       if (track.status = `Undet || track.status = `Predet)
       && Library.rescan_busy lib = None then
         Track.queue_update track;
+      let is_sep = Data.is_separator track in
       let c1, normal =
         match track.status with
         | `Det | `Predet ->
-          if track.pos = -1 || Data.is_separator track || Library.has_track lib track then
+          if track.pos = -1 || is_sep || Library.has_track lib track then
             Ui.text_color geo.ui, true
           else
             Ui.warn_color geo.ui, false
@@ -1373,7 +1374,7 @@ let run_views (st : state) (sec : section) =
         | `Invalid -> Ui.warn_color geo.ui, false
         | `Absent -> Ui.error_color geo.ui, false
       in
-      if track.path <> playing_path then c1 else
+      if is_sep || track.path <> playing_path then c1 else
       if normal then `White else Api.Color.mix c1 `White
     in
 
