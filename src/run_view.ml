@@ -66,7 +66,7 @@ let rotate_sections (st : state) i d =
     if j >= i then geo.log_shown <- Some (i + (n + j - i + d) mod n)
   ) geo.log_shown
 
-let library_split (st : state) i =
+let library_split_at (st : state) i =
   (* Insert new section at pos i, taking space from section max 0 (i - 1) *)
   let geo = st.geometry in
   let n = geo.library_split in
@@ -81,7 +81,7 @@ let library_split (st : state) i =
     Geometry.change_split geo (n + 1) (Some (i', +1));
   )
 
-let library_join (st : state) i =
+let library_join_at (st : state) i =
   let geo = st.geometry in
   let n = geo.library_split in
   assert (n > 1);
@@ -867,7 +867,7 @@ let modify ops (st : state) sec_opt dir on_start on_pl on_click on_drop menu =
       st.geometry.log_shown <- None;
 (*
       if st.geometry.library_split = Library.max_sections then
-        library_split st (Library.max_sections - 1);
+        library_split_at st (Library.max_sections - 1);
 *)
       ops.final b;
     in
@@ -941,7 +941,7 @@ let modify ops (st : state) sec_opt dir on_start on_pl on_click on_drop menu =
                 `Entry (c, "Search in " ^ dir.name, Layout.KeyBind.na, true),
                 fun () ->
                   if st.geometry.library_split < Library.max_sections then
-                    library_split st (Option.get st.geometry.log_shown);
+                    library_split_at st (Option.get st.geometry.log_shown);
                   let i = if st.geometry.log_shown = Some 0 then 1 else 0 in
                   let sec = lib.sections.(i) in
                   Option.iter (Library.select_dir sec)
@@ -969,7 +969,7 @@ let modify ops (st : state) sec_opt dir on_start on_pl on_click on_drop menu =
 
 (*
     if sec_opt = None && st.geometry.library_split < Library.max_sections then
-      library_split st (st.geometry.library_split + 1);
+      library_split_at st (st.geometry.library_split + 1);
 *)
     let log_sec =
       Option.value sec_opt
@@ -1613,7 +1613,7 @@ let search_section (st : state) (module View : View) =
   if not st.geometry.library_shown then
     Run_control.toggle_library st;
   if st.geometry.library_split = 1 && st.geometry.log_shown <> None then
-    library_split st 0;
+    library_split_at st 0;
   match View.sec_opt with
   | Some sec when st.geometry.log_shown <> Some sec.index -> sec
   | _ -> st.library.sections.(if st.geometry.log_shown = Some 0 then 1 else 0)

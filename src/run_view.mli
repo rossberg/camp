@@ -21,8 +21,8 @@ val spin_changed : State.t -> bool
 
 (* Sections *)
 
-val library_split : State.t -> int -> unit
-val library_join : State.t -> int -> unit
+val library_split_at : State.t -> int -> unit
+val library_join_at : State.t -> int -> unit
 
 
 (* Views *)
