@@ -12,7 +12,6 @@ jobs:
         os:
           - windows-latest
           - macos-latest
-          - macos-15-intel
           # Something is currently broken about Raylib's X dependencies
           #- ubuntu-latest
     runs-on: ${{ matrix.os }}
