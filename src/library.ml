@@ -1722,18 +1722,13 @@ let refresh_after_rescan lib =
 let refresh_after_rescan lib =
   let updates = rescan_done lib in
   let now = Unix.gettimeofday () in
-  if updates <> [] then
-  (
-    Array.iter (fun sec ->
-      if Option.exists has_playlist_dir sec.current then
-      (
-        log_refresh sec "all" "scheduled";
-        (* Delay refresh to reduce churn when many scans are queued *)
-        sec.refresh_time <- min sec.refresh_time (now +. refresh_delay);
-      )
-    ) lib.sections
-  );
   Array.iter (fun sec ->
+    if updates <> [] || Option.exists has_playlist_dir sec.current then
+    (
+      log_refresh sec "all" "scheduled";
+      (* Delay refresh to reduce churn when many scans are queued *)
+      sec.refresh_time <- min sec.refresh_time (now +. refresh_delay);
+    );
     if now > sec.refresh_time then
     (
       (* Delay has passed *)
