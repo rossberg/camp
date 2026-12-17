@@ -91,6 +91,16 @@ let of_m3u_item (item : M3u.item) =
       track.meta <- Some {meta with artist; title; length = float info.time}
     ) (artist_title (fields_of_name info.title))
   ) item.info;
+  if track.meta = None then
+  (
+    match split_name (name_of_path track.path) with
+    | [] -> ()
+    | [title] ->
+      track.meta <- Some {(Meta.meta track.path None) with title}
+    | artist::titles ->
+      let title = String.concat " - " titles in
+      track.meta <- Some {(Meta.meta track.path None) with artist; title}
+  );
   track
 
 
