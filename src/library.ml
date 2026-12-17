@@ -1713,7 +1713,7 @@ let refresh_after_rescan lib =
   let updates = rescan_done lib in
   let now = Unix.gettimeofday () in
   Array.iter (fun sec ->
-    if updates <> [] || Option.exists has_playlist_dir sec.current then
+    if updates <> [] (*|| Option.exists has_playlist_dir sec.current*) then
     (
       log_refresh sec "all" "scheduled";
       (* Delay refresh to reduce churn when many scans are queued *)
@@ -1973,6 +1973,8 @@ let save_playlist sec =
       Array.to_list (Array.map (Track.to_m3u_item_reloc base_path) tracks) in
     let s = M3u.make_ext !Track.m3u_format items in
     File.save_safe `Bin dir.path s;
+    (* Rescan so that other sections get notified of changes *)
+    rescan_playlist sec.library (Some sec) `Thorough dir;
   with exn ->
     Storage.log_exn "file" exn ("writing playlist " ^ dir.path)
 

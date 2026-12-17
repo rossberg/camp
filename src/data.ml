@@ -1085,7 +1085,7 @@ struct
       let status = status buf in
       {
         path; file; format; meta; album = None;
-        playlist = ""; pos = -1; status; memo = None
+        playlist = ""; pos = -1; status; memo = None;
       }
     )
 
