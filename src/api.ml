@@ -1646,5 +1646,5 @@ end
 
 module Web =
 struct
-  let browse = Raylib.open_url
+  let browse url = ignore (Domain.spawn (fun () -> Raylib.open_url url))
 end
