@@ -1441,19 +1441,9 @@ let rotate_sections lib i n d =
   array_rotate lib.scan.artists_busy i n d;
   array_rotate lib.scan.albums_busy i n d;
   array_rotate lib.scan.tracks_busy i n d;
-
-  (* Rotate visible directory views, avoiding aliased ones *)
-  let dirs = ref [] in
-  Array.iter (fun (sec : section) ->
-    Option.iter (fun (dir : dir) ->
-      if not (List.memq dir !dirs) then
-      (
-        dirs := dir :: !dirs;
-        array_rotate dir.view i n d;
-      )
-    ) sec.current;
-  ) lib.sections
-
+  Data.iter_dir (fun (dir : dir) ->
+    array_rotate dir.view i n d
+  ) lib.root
 
 
 (* Views *)

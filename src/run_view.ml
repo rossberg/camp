@@ -76,6 +76,7 @@ let library_split_at (st : state) i =
     let i' = max 0 (i - 1) in
     let h = geo.section_heights.(i') in
     rotate_sections st i (+1);
+    Library.refresh_browser st.library.sections.(i);
     geo.section_heights.(i') <- h - h/2;
     geo.section_heights.(i' + 1) <- h/2;
     Geometry.change_split geo (n + 1) (Some (i', +1));
