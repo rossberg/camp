@@ -1827,23 +1827,21 @@ let propagate_views sec deep =
 let rec fold_dir sec dir fold =
   if fold <> dir.view.(sec.index).folded then
   (
+    let current = sec.current in
     dir.view.(sec.index).folded <- fold;
     save_dir sec dir;
     save_browsers sec.library;
     refresh_browser sec;
-    if sec.current <> None then
+    if current <> None then
     (
       if fold then
       (
-        (* If current dir was a sub directory, then deselect parent. *)
-        Option.iter (fun (current : dir) ->
-          if String.starts_with ~prefix: dir.path current.path then
-          (
-            Option.iter (select_dir sec)
-              (Array.find_index ((==) dir) sec.browser.entries);
-            refresh_artists_albums_tracks sec
-          )
-        ) sec.current;
+        (* If current dir was a sub directory, then deselect it. *)
+        if current <> None && sec.current = None then
+        (
+          deselect_dir sec;
+          refresh_artists_albums_tracks sec
+        )
       )
       else
       (
