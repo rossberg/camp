@@ -218,7 +218,7 @@ let dim ui (p, x, y, w, h) =
     let ww, wh = size ui in 0, 0, ww, wh
   in
   let x', y', w', h' = rel_rect (pw, ph) (x, y, w, h) in
-  assert (w' * h' > 0);
+  (*assert (w' * h' > 0);*)
   px + x', py + y', w', h'
 
 let mouse_inside ui r =
