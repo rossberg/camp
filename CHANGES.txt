@@ -2,7 +2,7 @@
 
 This update comes with a more powerful and interactive playlist repair facility
 and the ability to split the Library pane into two instances for easier back
-and forth.
+and forth. Also, context menus now have configurable links for direct web searches for a song.
 
 Control:
 - [fix] Interference between navigation keys and File Selector input field

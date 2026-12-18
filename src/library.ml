@@ -1433,17 +1433,20 @@ let array_rotate a i n d =
   done
 
 let rotate_sections lib i n d =
-  array_rotate lib.sections i n d;
-  Array.iteri (fun i (sec : section) -> sec.index <- i) lib.sections;
-  array_rotate lib.scan.artists_refresh i n d;
-  array_rotate lib.scan.albums_refresh i n d;
-  array_rotate lib.scan.tracks_refresh i n d;
-  array_rotate lib.scan.artists_busy i n d;
-  array_rotate lib.scan.albums_busy i n d;
-  array_rotate lib.scan.tracks_busy i n d;
-  Data.iter_dir (fun (dir : dir) ->
-    array_rotate dir.view i n d
-  ) lib.root
+  if n > 1 then
+  (
+    array_rotate lib.sections i n d;
+    Array.iteri (fun i (sec : section) -> sec.index <- i) lib.sections;
+    array_rotate lib.scan.artists_refresh i n d;
+    array_rotate lib.scan.albums_refresh i n d;
+    array_rotate lib.scan.tracks_refresh i n d;
+    array_rotate lib.scan.artists_busy i n d;
+    array_rotate lib.scan.albums_busy i n d;
+    array_rotate lib.scan.tracks_busy i n d;
+    Data.iter_dir (fun (dir : dir) ->
+      array_rotate dir.view i n d
+    ) lib.root;
+  )
 
 
 (* Views *)
