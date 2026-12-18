@@ -473,7 +473,8 @@ struct
   let closed () = Raylib.window_should_close ()
 
   let screen () = !current_screen
-  let pos () = uxy (if !fullscreened then 0, 0 else !current_pos)
+  let pos () =
+    uxy (if !fullscreened then Screen.pos !current_screen else !current_pos)
   let size () =
     let size =
       (* Make sure to bypass any of Raylib's or our buffering *)
