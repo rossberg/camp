@@ -43,7 +43,7 @@ let run_dividers (st : state) =
       ctl_w, ctl_h, 0, 0, `None, `None
     else
     (
-      let module DividerUi = WindowUi.Divider.Y () in
+      let module DividerUi = WindowUi.Divider.Y in
 
       let ctl_midh', mid = DividerUi.mid ctl_h ctl_minh ctl_maxh in
       let win_lftw = win_maxw - win_w in
@@ -83,7 +83,7 @@ let run_dividers (st : state) =
       ctl_w1', ctl_h1', 0, 0, focus_w1, focus_h1
     else
     (
-      let module DividerUi = WindowUi.Divider.X () in
+      let module DividerUi = WindowUi.Divider.X in
 
       let w, minw, maxw =
         if Geometry.extension_left geo
@@ -253,6 +253,9 @@ and run' (st : state) (x, y, w, h as r) =
   Run_control.run st;
   if not Api.Window.(is_minimized win || is_fullscreen win) then
   (
+    if Geometry.extension_shown_w geo then WindowUi.Divider.X.groove ();
+    if Geometry.extension_shown_h geo then WindowUi.Divider.Y.groove ();
+
     if geo.settings_shown then Run_settings.run st focus_change
     else if geo.playlist_shown then Run_playlist.run st;
     if geo.filesel_shown then Run_filesel.run st

@@ -126,6 +126,7 @@ val image : t -> area -> adjustment -> Api.image -> unit
 val image_size : t -> size -> adjustment -> Api.image -> size
 
 val box : t -> area -> color -> unit
+val groove : t -> area -> unit
 val text : t -> area -> align -> inversion -> bool -> string -> unit
 val color_text : t -> area -> align -> color -> inversion -> bool -> string -> unit
 val trans_text : t -> area -> align -> color -> inversion -> bool -> string -> unit

@@ -1032,6 +1032,24 @@ let box ui area c =
   let (x, y, w, h), _ = widget ui None area no_modkey in
   Draw.fill_rect ui.win x y w h c
 
+let groove ui area =
+  let (x, y, w, h), _ = widget ui None area no_modkey in
+  if w < h then
+  (
+    let x' = x + (w - 2)/2 in
+    Draw.fill_rect ui.win x' y 1 h (`Gray 0x10);
+    Draw.fill_rect ui.win (x' + 1) y 1 h `Black;
+    Draw.fill_rect ui.win (x' + 2) y 1 (h - 1) (`Gray 0x50);
+  )
+  else
+  (
+    let y' = y + (h - 2)/2 in
+    Draw.fill_rect ui.win x y' w 1 (`Gray 0x10);
+    Draw.fill_rect ui.win x (y' + 1) w 1 `Black;
+    Draw.fill_rect ui.win x (y' + 2) w 1 (`Gray 0x50);
+  )
+
+
 let color_text' ui area align c bg inv active s =
   let (x, y, w, h), _status = widget ui None area no_modkey in
   let fg = mode c active in

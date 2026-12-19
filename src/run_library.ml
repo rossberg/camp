@@ -1693,7 +1693,7 @@ let run (st : state) =
           (Geometry.browser_min_w geo, miny) (Geometry.browser_max_w geo, maxy)
           (-1, -1) (-1, -1)
       in
-      DividerUi.bar ();
+      DividerUi.groove ();
 
       let y' =
         if y1' <> y then y1' else

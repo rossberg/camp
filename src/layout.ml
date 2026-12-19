@@ -516,7 +516,7 @@ struct
 
   module Divider =
   struct
-    module Y () =
+    module Y =
     struct
       let px, py, pw = playlist_x g, playlist_y g, playlist_w g
       let p = Ui.pane g.ui "div_y" (px, py, pw, div)
@@ -527,16 +527,21 @@ struct
         Ui.divider2 g.ui "ext_div_wh_l" (p, 0, 0, margin, -1) `NE_SW
       let right =
         Ui.divider2 g.ui "ext_div_wh_r" (p, -margin, 0, -1, -1) `NW_SE
+
+(*
+      let groove () = Ui.groove g.ui (p, margin/2, 0, -margin/2, 2)
+*)
+      let groove () = Ui.groove g.ui (p, 1, 0, -2, 3)
     end
 
-    module X () =
+    module X =
     struct
       let cx = control_x g
       let py = playlist_y g
       let lx, ly = library_x g, library_y g
 
       let left = extension_left g
-      let p = Ui.pane g.ui "div_x" ((if left then cx else lx), ly, div, -1)
+      let p = Ui.pane g.ui "div_x" ((if left then cx - div else lx), ly, 2*div, -1)
 
       let upper =
         Ui.divider g.ui "ext_div_w_u"
@@ -553,6 +558,11 @@ struct
       let bot =
         Ui.divider2 g.ui "ext_div_wh_b"
           (p, 0, - margin, -1, -1) (if left then `NE_SW else `NW_SE)
+
+(*
+      let groove () = Ui.groove g.ui (p, margin/2 - 1, margin/2, 2, -margin/2)
+*)
+      let groove () = Ui.groove g.ui (p, -margin - 2, 0, 3, -1)
     end
   end
 
@@ -671,7 +681,8 @@ struct
   module Library =
   struct
     (* Make sure right extension is treated as right-aligned *)
-    let libw = if extension_left g then -control_w g else -margin
+    let libx = if extension_left g then 0 else control_w g
+    let libw = (if extension_left g then -control_w g else 0) - margin
 
     module MakeSection (X : sig val i : int end) =
     struct
@@ -679,7 +690,7 @@ struct
 
       (* Browser Pane *)
       let p = Ui.pane g.ui (subowner owner "brow")
-        (section_x g X.i, section_y g X.i, g.browser_width,
+        (libx, section_y g X.i, g.browser_width,
           (* Make sure bottom section is treated as bottom-aligned *)
           if X.i < g.library_split - 1 then section_h g X.i else -1)
 
@@ -788,9 +799,9 @@ struct
       module Message =
       struct
         let shown = (X.i = g.library_split - 1)
-        let x = section_x g X.i + g.browser_width
+        let x = libx + g.browser_width
         let y = section_y g X.i + section_h g X.i - bottom
-        let w = extension_w g - g.browser_width
+        let w = extension_w g - g.browser_width - (if extension_left g then margin else 0)
         let h = -1
         let p = Ui.pane g.ui (subowner owner "msg") (x, y, w, h)
 
@@ -918,7 +929,7 @@ struct
         module Left =
         struct
           let owner = subowner owner "lft"
-          let x = section_x g X.i + g.browser_width
+          let x = libx + g.browser_width
           let y = section_y g X.i
           let w = if g.right_shown.(X.i) then g.left_widths.(X.i) else secw
           let h =
@@ -991,21 +1002,23 @@ struct
     module MakeDivider (X : sig val i : int end) =
     struct
       let owner = idxowner "sec_div" X.i
+      let off = if extension_left g then -margin else 0
       let px, py, pw, ph =
         section_x g X.i, section_y g X.i - div, section_w g X.i, 2*div
       let p = Ui.pane g.ui owner (px, py, pw, ph)
 
       let left =
         Ui.divider g.ui (subowner owner "lft")
-          (p, margin, 0, g.browser_width - margin - div, -1) `Vertical
+          (p, margin, 0, g.browser_width - div + off, -1) `Vertical
       let mid =
         Ui.divider2 g.ui (subowner owner "mid")
-          (p, g.browser_width - div, 0, div, -1) `NW_SE
+          (p, g.browser_width + off, 0, div, -1) `NW_SE
       let right =
         Ui.divider g.ui (subowner owner "rgt")
-          (p, g.browser_width, 0, -1, -1) `Vertical
+          (p, g.browser_width + off + div, 0, -1, -1) `Vertical
 
-      let bar () = Ui.box g.ui (p, margin, ph/2, -1, sx 1) `White
+      let groove () =
+        Ui.groove g.ui (p, (if extension_left g then 0 else div), ph/2 - 1, pw - 1, 3)
     end
 
     module type Divider = module type of MakeDivider (struct let i = 0 end)
