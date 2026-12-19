@@ -328,25 +328,26 @@ struct
     struct
       let w = sx 25
       let h = sy 12
-      let y = Nav.y + iw + (Nav.h - iw - h - lh) / 2
+      let y = Nav.y + iw + lh + (Nav.h - iw - h - 2*lh) / 2
 
       module Make (X : sig val i : int val label : string val key : KeyBind.t end) =
       struct
         open X
 
-        let x = - margin - w - i * (w + sx 10)
+        let x = - margin - w - i * (w + sx 12)
 
         let ix = function
           | `Center -> x + (w - iw)/2 + sx 1
-          | `Left -> x + (w - 2 * iw - sep) / 2
-          | `Right -> x + w - (w - 2 * iw - sep) / 2 - iw
+          | `Left -> x + (w - 2 * iw - 3 * sep) / 2
+          | `Right -> x + w - (w - 3 * iw - 2 * sep) / 2 - iw
+          | `HalfLeft -> x + (w - 2 * iw - sep) / 2
+          | `HalfRight -> x + w - (w - 2 * iw - sep) / 2 - iw
 
-        let mk_indicator al =
+        let indicator al =
           Ui.indicator g.ui `Green (p, ix al, y - iw - sx 1, iw, iw)
-
-        let indicator = mk_indicator `Center
-        let indicator1 = mk_indicator `Left
-        let indicator2 = mk_indicator `Right
+        let indicator_label al s () =
+          let w = Api.Draw.text_width (Ui.window g.ui) lh (Ui.font g.ui lh) s in
+          Ui.label g.ui (p, ix al + (iw - w)/2, y - iw - lh - sx 1, w, lh) `Center s
 
         let button = Ui.button g.ui (idxowner "mode_but" i) (p, x, y, w, h) key
         let label () = Ui.label g.ui (p, x, y + h + sy 2, w, lh) `Center label
@@ -354,11 +355,37 @@ struct
       end
 
       module Shuffle =
-        Make (struct let i = 2 let label = "SHUFFLE" let key = KeyBind.shuffle end)
+      struct
+        include Make
+          (struct let i = 2 let label = "SHUFFLE" let key = KeyBind.shuffle end)
+
+        let indicator_on = indicator `Center
+        let label_on = indicator_label `Center "" (* "×⁙⚄" *)
+      end
+
       module Repeat =
-        Make (struct let i = 1 let label = "REPEAT" let key = KeyBind.repeat end)
+      struct
+        include Make
+          (struct let i = 1 let label = "REPEAT" let key = KeyBind.repeat end)
+
+        let indicator_one = indicator `Left
+        let indicator_all = indicator `Center
+        let indicator_sel = indicator `Right
+        let label_one = indicator_label `Left "1 "
+        let label_all = indicator_label `Center "∞ " (* "PL " *) (* "∀…⋮" *)
+        let label_sel = indicator_label `Right "□" (* " SEL" *) (* "☐∴" *)
+      end
+
       module Loop =
-        Make (struct let i = 0 let label = "LOOP" let key = KeyBind.loop end)
+      struct
+        include Make
+          (struct let i = 0 let label = "LOOP" let key = KeyBind.loop end)
+
+        let indicator_a = indicator `HalfLeft
+        let indicator_b = indicator `HalfRight
+        let label_a = indicator_label `HalfLeft "A "
+        let label_b = indicator_label `HalfRight "B"
+      end
     end
 
     (* Display box *)

@@ -503,7 +503,8 @@ let run (st : state) =
   in
   let shuffle = pl.shuffle <> None in
   ControlUi.Mode.Shuffle.label ();
-  ControlUi.Mode.Shuffle.indicator shuffle;
+  ControlUi.Mode.Shuffle.label_on ();
+  ControlUi.Mode.Shuffle.indicator_on shuffle;
   ControlUi.Mode.Shuffle.shadow ();
   let shuffle' = ControlUi.Mode.Shuffle.button focus (Some shuffle) in
   if shuffle' <> shuffle then
@@ -535,8 +536,12 @@ let run (st : state) =
     | `Marked -> Playlist.select_marked pl
   in
   ControlUi.Mode.Repeat.label ();
-  ControlUi.Mode.Repeat.indicator1 (ctl.repeat = `One || ctl.repeat = `Marked);
-  ControlUi.Mode.Repeat.indicator2 (ctl.repeat = `All || ctl.repeat = `Marked);
+  ControlUi.Mode.Repeat.label_one ();
+  ControlUi.Mode.Repeat.label_all ();
+  ControlUi.Mode.Repeat.label_sel ();
+  ControlUi.Mode.Repeat.indicator_one (ctl.repeat = `One);
+  ControlUi.Mode.Repeat.indicator_all (ctl.repeat = `All);
+  ControlUi.Mode.Repeat.indicator_sel (ctl.repeat = `Marked);
   ControlUi.Mode.Repeat.shadow ();
   if ControlUi.Mode.Repeat.button focus (Some false) then
   (
@@ -559,8 +564,10 @@ let run (st : state) =
     st.control.loop <- cycled_loop st.control.loop
   in
   ControlUi.Mode.Loop.label ();
-  ControlUi.Mode.Loop.indicator1 (ctl.loop <> `None);
-  ControlUi.Mode.Loop.indicator2
+  ControlUi.Mode.Loop.label_a ();
+  ControlUi.Mode.Loop.label_b ();
+  ControlUi.Mode.Loop.indicator_a (ctl.loop <> `None);
+  ControlUi.Mode.Loop.indicator_b
     (match ctl.loop with `AB _ -> true | _ -> false);
   ControlUi.Mode.Loop.shadow ();
   if ControlUi.Mode.Loop.button focus (Some false) then

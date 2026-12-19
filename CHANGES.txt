@@ -5,10 +5,11 @@ and the ability to split the Library pane into two instances for easier back
 and forth. Also, context menus now have configurable links for direct web searches for a song.
 
 Control:
+- [new] Labelling to distinguish Repeat/Loop mode indicators
 - [fix] Interference between navigation keys and File Selector input field
 
 Playlist:
-- [chg] Show extended info even for separator entries
+- [chg] Use possible meta info from M3U playlists even for separator entries
 
 Library:
 - [new] Playlist Repair can be interactively refined in various ways
@@ -23,6 +24,7 @@ Visualisations:
 - [new] Visual feedback when changing volume
 
 UI:
+- [chg] Visual separators between panes
 - [fix] Window warp when resizing during cross-screen move, introduced in 0.9.8
 
 

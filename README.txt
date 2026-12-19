@@ -212,8 +212,8 @@ Most controls around the Playlist should be intuitive. A few extra tips:
 
 * Shuffle: Toggles random play of the playlist (Section 3.3).
 
-* Repeat: Cycles Repeat mode between Off (no indicator light), Repeat One (left
-  indicator light), Repeat All (right light), and Repeat Selection (both), as
+* Repeat: Cycles Repeat mode from Off (no indicator light), Repeat One (left
+  indicator light), Repeat All (center light), to Repeat Selection (right), as
   applying to the Playlist (3.3). The latter mode can only be activated at a
   moment where at least two tracks are selected in the playlist.
 
