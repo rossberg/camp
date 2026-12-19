@@ -199,6 +199,8 @@ struct
   let gutter = gutter_w g
   let padw, padh = pad_w g, pad_h g
 
+  let shadow = `Trans (`Black, 0x80)
+
   let focus_key k b = Ui.key g.ui k b
   let key k () = focus_key k true
 
@@ -253,7 +255,7 @@ struct
         Ui.button g.ui "power_but" (p, x, y, w, h) KeyBind.quit b (Some false)
       let label () =
         Ui.label g.ui (p, x, y + h + sy 3, w, lh) `Center "POWER"
-      let shadow () = Ui.box g.ui (p, x, y, w + smin 1, h + sy 2) `Black
+      let shadow () = Ui.box g.ui (p, x, y, w + smin 1, h + sy 2) shadow
       let minimize () =
         Ui.invisible_button g.ui "power_but" (p, x, y, w, h) [`Shift]
           KeyBind.min true
@@ -277,7 +279,7 @@ struct
         let button =
           Ui.button g.ui (idxowner "shown_but" i) (p, x, y, w, h) key true
         let label () = Ui.label g.ui (p, x, y + h + sy 2, w, lh) `Center label
-        let shadow () = Ui.box g.ui (p, x, y, w, h + sy 1) `Black
+        let shadow () = Ui.box g.ui (p, x, y, w, h + sy 1) shadow
       end
 
       module Playlist =
@@ -311,7 +313,7 @@ struct
       let eject = mk_button 5 `Eject KeyBind.eject
 
       let shadow () =
-        Ui.box g.ui (p, margin - smin 1, y, 6 * w + smin 3, h + smin 5) `Black
+        Ui.box g.ui (p, margin - smin 1, y, 6 * w + smin 3, h + smin 5) shadow
 
       module Key =
       struct
@@ -348,7 +350,7 @@ struct
 
         let button = Ui.button g.ui (idxowner "mode_but" i) (p, x, y, w, h) key
         let label () = Ui.label g.ui (p, x, y + h + sy 2, w, lh) `Center label
-        let shadow () = Ui.box g.ui (p, x, y, w, h + sy 1) `Black
+        let shadow () = Ui.box g.ui (p, x, y, w, h + sy 1) shadow
       end
 
       module Shuffle =
