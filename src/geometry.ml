@@ -150,7 +150,7 @@ let control_h g = g.control_height
 let control_x g = if extension_shown_w g && extension_left g then -control_w g else 0
 let control_y _g = 0
 
-let extension_x g = if extension_shown_w g && extension_left g then 0 else control_w g - margin g
+let extension_x g = if extension_shown_w g && extension_left g then 0 else control_w g
 let extension_y g = control_y g + control_h g
 let extension_w g = g.extension_width
 let extension_h g = g.extension_height
