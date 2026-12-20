@@ -1308,19 +1308,20 @@ let rec array_existsi f a = array_existsi' f a 0
 and array_existsi' f a i =
   i <> Array.length a && (f i a.(i) || array_existsi' f a (i + 1))
 
-let visible_pl (st : state) (module View : View) =
+let visible_pl (st : state) _ =
   Geometry.playlist_shown st.geometry
+let visible_sec (st : state) (sec : section) =
+  Geometry.library_shown st.geometry &&
+  sec.index < st.geometry.library_split &&
+  st.geometry.log_shown <> Some sec.index
+let visible_both (st : state) sec =
+  visible_pl st () && visible_sec st sec
 let visible_lib (st : state) (module View : View) =
   Geometry.library_shown st.geometry &&
-  Option.exists (fun (sec : section) ->
-    sec.index < st.geometry.library_split &&
-    st.geometry.log_shown <> Some sec.index
-  ) View.sec_opt
-let visible_both (st : state) view =
-  visible_pl st view && visible_lib st view
+  Option.exists (visible_sec st) View.sec_opt
 
 let accessible_pl st (module View : View) =
-  visible_pl st (module View) && View.(table it) == st.playlist.table
+  visible_pl st (module View : View) && View.(table it) == st.playlist.table
 let accessible_lib st (module View : View) =
   visible_lib st (module View) && View.(table it) != st.playlist.table &&
   Option.exists (fun (sec : section) -> sec.current <> None) View.sec_opt
@@ -1528,32 +1529,45 @@ let save_view (st : state) (module View : View) =
   ) View.sec_opt
 
 
-let queue_avail (st : state) (module View : View) =
-  visible_both st (module View) &&
-  Option.exists (fun sec -> Library.length sec > 0) View.sec_opt
-let queue (st : state) (module View : View) replace =
-  let sec = Option.get View.sec_opt in
-  let tracks = Library.(if has_selection sec then selected else tracks) sec in
-  Playlist.(if replace then replace_all else append) st.playlist
-    (Track.copy_array tracks);
-  (*if not st.playlist.table.focus then Playlist.deselect_all st.playlist;*)
-  ignore (Control.switch_if_empty st.control (Some tracks.(0)))
+let target_section (st : state) (module View : View) =
+  if View.sec_opt = None
+  && st.geometry.library_split = 1 && st.geometry.log_shown = None then
+    Some st.library.sections.(0)
+  else
+    View.sec_opt
 
-let inherit_avail (st : state) (module View : View) =
-  visible_both st (module View) &&
-  Option.exists Library.current_is_shown_playlist View.sec_opt &&
-  Playlist.length st.playlist > 0
-let inherit_ (st : state) (module View : View) replace =
-  let sec = Option.get View.sec_opt in
-  if Library.current_is_shown_playlist sec then
-  (
-    let pl = st.playlist in
-    let tracks = Playlist.(if has_selection pl then selected else tracks) pl in
-    Library.(if replace then replace_all else append) sec
+let queue_avail (st : state) view =
+  Option.exists (fun sec ->
+    visible_both st sec &&
+    Library.current_is_shown_playlist sec && Library.length sec > 0
+  ) (target_section st view)
+let queue (st : state) view replace =
+  Option.iter (fun sec ->
+    let tracks = Library.(if has_selection sec then selected else tracks) sec in
+    Playlist.(if replace then replace_all else append) st.playlist
       (Track.copy_array tracks);
-    (*if not st.library.tracks.focus then Library.deselect_all st.library;*)
-    Library.clear_search sec;
-  )
+    (*if not st.playlist.table.focus then Playlist.deselect_all st.playlist;*)
+    ignore (Control.switch_if_empty st.control (Some tracks.(0)))
+  ) (target_section st view)
+
+let inherit_avail (st : state) view =
+  Option.exists (fun sec ->
+    visible_both st sec &&
+    Library.current_is_shown_playlist sec
+  ) (target_section st view) &&
+  Playlist.length st.playlist > 0
+let inherit_ (st : state) view replace =
+  Option.iter (fun sec ->
+    if Library.current_is_shown_playlist sec then
+    (
+      let pl = st.playlist in
+      let tracks = Playlist.(if has_selection pl then selected else tracks) pl in
+      Library.(if replace then replace_all else append) sec
+        (Track.copy_array tracks);
+      (*if not st.library.tracks.focus then Library.deselect_all st.library;*)
+      Library.clear_search sec;
+    )
+  ) (target_section st view)
 
 let export_avail st (module View : View) =
   accessible st (module View) && View.(length it > 0)
