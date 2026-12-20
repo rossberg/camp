@@ -114,12 +114,12 @@ let foci_section st (sec : Library.section) =
   match sec.current with
   | None -> []
   | Some dir ->
-    let view = dir.view.(sec.index) in
-    (if view.artists.shown <> None && not (Library.refresh_artists_is_busy sec) then
+    let views = dir.observer.(sec.index) in
+    (if views.artists.shown <> None && not (Library.refresh_artists_is_busy sec) then
       [foci_table f sec.artists] else []) @
-    (if view.albums.shown <> None && not (Library.refresh_albums_is_busy sec) then
+    (if views.albums.shown <> None && not (Library.refresh_albums_is_busy sec) then
       [foci_table f sec.albums] else []) @
-    (if view.tracks.shown <> None && not (Library.refresh_tracks_is_busy sec) then
+    (if views.tracks.shown <> None && not (Library.refresh_tracks_is_busy sec) then
       [foci_table f sec.tracks] else [])
 
 let foci_library st (lib : Library.t) split =

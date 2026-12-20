@@ -89,7 +89,7 @@ let rename (st : state) (sec : section) i_opt =
 
 let reverse_avail _st (sec : section) =
   Option.exists (fun (dir : dir) ->
-    not dir.view.(sec.index).folded && Iarray.length dir.children > 1
+    not dir.observer.(sec.index).folded && Iarray.length dir.children > 1
   ) sec.current
 
 let reverse _st (sec : section) =
@@ -151,7 +151,7 @@ let create_list (st : state) (sec : section) ext s view_opt path =
     | Some dir ->
       Library.fold_dir sec parent false;
       Option.iter (fun view ->
-        dir.view <- Array.init Library.max_sections
+        dir.observer <- Array.init Library.max_sections
           (fun i -> if i = 0 then view else Library.make_views ())
       ) view_opt;
       if view_opt = None then Library.clear_search sec;
@@ -180,10 +180,10 @@ let create_viewlist_avail _st (sec : section) =
 let create_viewlist (st : state) (sec : section) =
   Option.iter (fun (dir : dir) ->
     let query = Library.make_viewlist sec dir in
-    let view = Library.clone_views dir.view.(sec.index) in
+    let views = Library.clone_views dir.observer.(sec.index) in
     let path = if Data.is_dir dir then dir.path else File.dir dir.path in
     Run_filesel.filesel st `File `Write path ".m3v"
-      (create_list st sec ".m3v" query (Some view));
+      (create_list st sec ".m3v" query (Some views));
   ) sec.current
 
 
@@ -238,17 +238,17 @@ let copy_view (st : state) (parent : dir) =
   Option.iter (fun (current : dir) ->
     if parent != current then
     (
-      Library.update_views parent.view current.view;
-      Library.touch_views parent.view;
+      Library.update_views parent.observer current.observer;
+      Library.touch_views parent.observer;
       Library.save_dir st.library parent;
     );
     Iarray.iter (fun child ->
       Data.iter_dir (fun dir ->
-        Library.update_views child.view parent.view;
-        dir.view.custom <- 0.0;
+        Library.update_views child.observer parent.observer;
+        dir.observer.custom <- 0.0;
         Library.save_dir st.library dir;
       ) child;
-      Library.touch_views child.view;
+      Library.touch_views child.observer;
     ) parent.children
   ) st.library.current
 *)
@@ -306,19 +306,19 @@ let run_browser (st : state) (sec : section) =
     match st.control.current with Some track -> track.path | None -> "" in
   let pp_entry i =
     let dir = entries.(i) in
-    let view = dir.view.(sec.index) in
+    let views = dir.observer.(sec.index) in
     let spinning =
       match Library.rescan_busy lib with
       | None -> false
       | Some path ->
         path = dir.path ||
-        view.folded && String.starts_with ~prefix: dir.path path
+        views.folded && String.starts_with ~prefix: dir.path path
     in
     let spin = if not spinning then "" else " " ^ Run_view.spin st
-    and folded = if dir.children = [||] then None else Some view.folded
+    and folded = if dir.children = [||] then None else Some views.folded
     and c =
       if dir.path = File.(dir playing_path // "")
-      || view.folded && String.starts_with ~prefix: dir.path playing_path
+      || views.folded && String.starts_with ~prefix: dir.path playing_path
       then `White
       else Ui.text_color geo.ui
     in dir.nest, folded, c, dir.name ^ spin
@@ -347,7 +347,7 @@ let run_browser (st : state) (sec : section) =
     (* Click on triangle: fold/unfold entry *)
     Library.error lib (Some sec) "";
     let dir = browser.entries.(i) in
-    Library.fold_dir sec dir (not dir.view.(sec.index).folded);
+    Library.fold_dir sec dir (not dir.observer.(sec.index).folded);
 
   | `Click (Some i, _) ->
     Library.error lib (Some sec) "";
@@ -643,7 +643,9 @@ let run_browser (st : state) (sec : section) =
       Ui.nonmodal geo.ui "lib.browser/rename";
       let dir = entries.(i) in
       let folded =
-        if dir.children = [||] then None else Some dir.view.(sec.index).folded in
+        if dir.children = [||] then None else
+        Some dir.observer.(sec.index).folded
+      in
       let area = BrowserUi.Rename.area browser i dir.nest folded in
 
       BrowserUi.Rename.box area;
@@ -682,7 +684,7 @@ let run_browser (st : state) (sec : section) =
     Library.error lib (Some sec) "";
     if not (Library.current_is_all sec) then
       Option.iter (fun (dir : dir) ->
-        Library.fold_dir sec dir (not dir.view.(sec.index).folded)
+        Library.fold_dir sec dir (not dir.observer.(sec.index).folded)
       ) sec.current
   );
 
@@ -738,7 +740,7 @@ let run_browser (st : state) (sec : section) =
         (Array.init Library.max_sections (fun _ -> Library.make_views ()))
     in
     let dir = Option.value sec.current ~default in
-    let view = dir.view.(sec.index) in
+    let views = dir.observer.(sec.index) in
     let cycle_shown = function
       | None -> Some `Table
       | Some `Table -> Some `Grid
@@ -746,12 +748,12 @@ let run_browser (st : state) (sec : section) =
     in
 
     let nothing_shown (view : Library.views) =
-      view.artists.shown = None &&
-      view.albums.shown = None &&
-      view.tracks.shown = None
+      views.artists.shown = None &&
+      views.albums.shown = None &&
+      views.tracks.shown = None
     in
 
-    let artists = have_dir && view.artists.shown <> None in
+    let artists = have_dir && views.artists.shown <> None in
     SectionUi.Toggle.Artists.label ();
     SectionUi.Toggle.Artists.indicator artists;
     let artists' =
@@ -760,11 +762,11 @@ let run_browser (st : state) (sec : section) =
     (
       (* Click on Artists button: toggle artist pane *)
       Library.error lib (Some sec) "";
-      view.artists.shown <- if artists' then Some `Table else None;
-      Library.touch_views view;
-      if nothing_shown view then
-        view.artists.shown <- Some `Table;
-      if view.artists.shown = None && Table.has_selection sec.artists then
+      views.artists.shown <- if artists' then Some `Table else None;
+      Library.touch_views views;
+      if nothing_shown views then
+        views.artists.shown <- Some `Table;
+      if views.artists.shown = None && Table.has_selection sec.artists then
       (
         Table.deselect_all sec.artists;
         Library.refresh_albums_tracks sec;
@@ -772,21 +774,21 @@ let run_browser (st : state) (sec : section) =
       Library.save_dir sec dir;
     );
 
-    let albums = have_dir && view.albums.shown <> None in
+    let albums = have_dir && views.albums.shown <> None in
     SectionUi.Toggle.Albums.label ();
-    SectionUi.Toggle.Albums.indicator1 (albums && view.albums.shown = Some `Table);
-    SectionUi.Toggle.Albums.indicator2 (albums && view.albums.shown = Some `Grid);
+    SectionUi.Toggle.Albums.indicator1 (albums && views.albums.shown = Some `Table);
+    SectionUi.Toggle.Albums.indicator2 (albums && views.albums.shown = Some `Grid);
     let albums' =
       SectionUi.Toggle.Albums.button (if have_dir then Some albums else None) in
     if have_dir && albums' <> albums then
     (
       (* Click on Albums button: toggle artist pane *)
       Library.error lib (Some sec) "";
-      view.albums.shown <- cycle_shown view.albums.shown;
-      Library.touch_views view;
-      if nothing_shown view then
-        view.albums.shown <- Some `Table;
-      if view.albums.shown = None && Table.has_selection sec.albums then
+      views.albums.shown <- cycle_shown views.albums.shown;
+      Library.touch_views views;
+      if nothing_shown views then
+        views.albums.shown <- Some `Table;
+      if views.albums.shown = None && Table.has_selection sec.albums then
       (
         Table.deselect_all sec.albums;
         Library.refresh_tracks sec;
@@ -794,21 +796,21 @@ let run_browser (st : state) (sec : section) =
       Library.save_dir sec dir;
     );
 
-    let tracks = have_dir && view.tracks.shown <> None in
+    let tracks = have_dir && views.tracks.shown <> None in
     SectionUi.Toggle.Tracks.label ();
-    SectionUi.Toggle.Tracks.indicator1 (tracks && view.tracks.shown = Some `Table);
-    SectionUi.Toggle.Tracks.indicator2 (tracks && view.tracks.shown = Some `Grid);
+    SectionUi.Toggle.Tracks.indicator1 (tracks && views.tracks.shown = Some `Table);
+    SectionUi.Toggle.Tracks.indicator2 (tracks && views.tracks.shown = Some `Grid);
     let tracks' =
       SectionUi.Toggle.Tracks.button (if have_dir then Some tracks else None) in
     if have_dir && tracks' <> tracks then
     (
       (* Click on Tracks button: toggle artist pane *)
       Library.error lib (Some sec) "";
-      view.tracks.shown <- cycle_shown view.tracks.shown;
-      Library.touch_views view;
-      if nothing_shown view then
-        view.tracks.shown <- Some `Table;
-      if view.tracks.shown = None && Table.has_selection sec.tracks then
+      views.tracks.shown <- cycle_shown views.tracks.shown;
+      Library.touch_views views;
+      if nothing_shown views then
+        views.tracks.shown <- Some `Table;
+      if views.tracks.shown = None && Table.has_selection sec.tracks then
       (
         Table.deselect_all sec.tracks;
       );
@@ -1220,9 +1222,9 @@ let no_dir (st : state) =
   match !no_dir with
   | Some dir -> dir
   | None ->
-    let view =
+    let views =
       Array.init Library.max_sections (fun _ -> Library.make_views_none ()) in
-    let dir = Data.make_dir "" None 0 view in
+    let dir = Data.make_dir "" None 0 views in
     no_dir := Some dir;
     dir
 
@@ -1231,16 +1233,16 @@ let adjust_views (st : state) (sec : section) =
 
   let have_dir = sec.current <> None in
   let dir = Option.value sec.current ~default: (no_dir st) in
-  let view = dir.view.(sec.index) in
+  let views = dir.observer.(sec.index) in
 
-  let show_artists = have_dir && view.artists.shown <> None in
-  let show_albums = have_dir && view.albums.shown <> None in
-  let show_tracks = not have_dir || view.tracks.shown <> None in
+  let show_artists = have_dir && views.artists.shown <> None in
+  let show_albums = have_dir && views.albums.shown <> None in
+  let show_tracks = not have_dir || views.tracks.shown <> None in
   geo.right_shown.(sec.index) <- show_artists && show_albums;
   geo.lower_shown.(sec.index) <- show_tracks && (show_artists || show_albums);
 
   Geometry.apply_view_geo geo sec.index
-    (view.divider_width, view.divider_height)
+    (views.divider_width, views.divider_height)
 
 let adjust st =
   iter_visible_sections st (adjust_views st)
@@ -1255,18 +1257,18 @@ let run_views (st : state) (sec : section) =
 
   let have_dir = sec.current <> None in
   let dir = Option.value sec.current ~default: (no_dir st) in
-  let view = dir.view.(sec.index) in
+  let views = dir.observer.(sec.index) in
 
-  let show_artists = have_dir && view.artists.shown <> None in
-  let show_albums = have_dir && view.albums.shown <> None in
-  let show_tracks = not have_dir || view.tracks.shown <> None in
+  let show_artists = have_dir && views.artists.shown <> None in
+  let show_albums = have_dir && views.albums.shown <> None in
+  let show_tracks = not have_dir || views.tracks.shown <> None in
 
 (*
   (* Adjust dividers *)
   geo.right_shown.(sec.index) <- show_artists && show_albums;
   geo.lower_shown.(sec.index) <- show_tracks && (show_artists || show_albums);
   Geometry.apply_view_geo geo sec.index
-    (view.divider_width, view.divider_height);
+    (views.divider_width, views.divider_height);
 *)
 
   (* Artists view *)
@@ -1290,7 +1292,7 @@ let run_views (st : state) (sec : section) =
     run_view st sec SectionUi.View.Left.view
       sec.artists busy_artists sec.albums
       Library.refresh_artists_is_busy Library.refresh_albums_tracks
-      Library.reorder_artists view.artists view
+      Library.reorder_artists views.artists views
       Artist Query.artist_attr_ex_string (Some `Artist) Data.artist_attrs `Artist
       (fun _ -> "") (fun _ -> "") color_of
       (fun lib -> sec.tracks.entries) (fun lib _ -> sec.tracks.entries)
@@ -1322,7 +1324,7 @@ let run_views (st : state) (sec : section) =
         if geo.right_shown.(sec.index) then Right.view else Left.view)
       sec.albums busy_albums busy_tracks
       Library.refresh_albums_is_busy Library.refresh_tracks
-      Library.reorder_albums view.albums view
+      Library.reorder_albums views.albums views
       Album Query.album_attr_ex_string None Data.album_attrs `AlbumName
       (fun (album : Data.album) -> album.path) text_of color_of
       (fun lib -> sec.tracks.entries) (fun lib _ -> sec.tracks.entries)
@@ -1340,8 +1342,8 @@ let run_views (st : state) (sec : section) =
       (
         geo.left_widths.(sec.index) <- left_width';
         let abs_width, _ = Geometry.abstract_view_geo geo sec.index in
-        dir.view.(sec.index).divider_width <- abs_width;
-        Library.touch_views dir.view.(sec.index);
+        dir.observer.(sec.index).divider_width <- abs_width;
+        Library.touch_views dir.observer.(sec.index);
         Library.save_dir sec dir;
       )
     );
@@ -1390,7 +1392,7 @@ let run_views (st : state) (sec : section) =
         if geo.lower_shown.(sec.index) then Lower.view else Left.view)
       sec.tracks busy_tracks busy_tracks
       Library.refresh_tracks_is_busy ignore
-      Library.reorder_tracks view.tracks view
+      Library.reorder_tracks views.tracks views
       Track Query.track_attr_ex_string (Some prim_attr) Data.track_attrs `Name
       (fun (track : Data.track) -> track.path) text_of color_of
       Library.selected (fun sec i -> [|sec.tracks.entries.(i)|])
@@ -1412,8 +1414,8 @@ let run_views (st : state) (sec : section) =
       (
         geo.upper_heights.(sec.index) <- upper_height';
         let _, abs_height = Geometry.abstract_view_geo geo sec.index in
-        dir.view.(sec.index).divider_height <- abs_height;
-        Library.touch_views dir.view.(sec.index);
+        dir.observer.(sec.index).divider_height <- abs_height;
+        Library.touch_views dir.observer.(sec.index);
         Library.save_dir sec dir;
       )
     );
@@ -1589,12 +1591,12 @@ let run_browse_buttons (st : state) (sec : section) =
     (
       (* Click on Rescan (Scan) button: rescan directory, view, or files *)
       Option.iter (fun (dir : dir) ->
-        let view = dir.view.(sec.index) in
-        if view.tracks.shown <> None && Table.has_selection sec.tracks then
+        let views = dir.observer.(sec.index) in
+        if views.tracks.shown <> None && Table.has_selection sec.tracks then
           Library.rescan_tracks lib `Thorough (Library.selected sec)
         else if
-          view.albums.shown <> None && Table.has_selection sec.artists ||
-          view.artists.shown <> None && Table.has_selection sec.albums ||
+          views.albums.shown <> None && Table.has_selection sec.artists ||
+          views.artists.shown <> None && Table.has_selection sec.albums ||
           sec.search.text <> ""
         then
           Library.rescan_tracks lib `Thorough sec.tracks.entries

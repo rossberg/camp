@@ -223,8 +223,9 @@ let tracks_view (st : state) (sec : section) : view =
       let open SectionUi.View in
       if st.geometry.lower_shown.(sec.index) then Lower.area else Left.area
     let is_grid =
-      Option.exists (fun (dir : dir) -> dir.view.(sec.index).tracks.shown = Some `Grid)
-        it.current
+      Option.exists (fun (dir : dir) ->
+        dir.observer.(sec.index).tracks.shown = Some `Grid
+      ) it.current
     let line, page =
       let open SectionUi.View in
       if is_grid then
@@ -265,8 +266,9 @@ let albums_view (st : state) (sec : section) : view =
       let open SectionUi.View in
       if st.geometry.right_shown.(sec.index) then Right.area else Left.area
     let is_grid =
-      Option.exists (fun (dir : dir) -> dir.view.(sec.index).albums.shown = Some `Grid)
-        it.current
+      Option.exists (fun (dir : dir) ->
+        dir.observer.(sec.index).albums.shown = Some `Grid
+      ) it.current
     let line, page =
       let open SectionUi.View in
       if is_grid then
@@ -279,11 +281,11 @@ let albums_view (st : state) (sec : section) : view =
 (*
     let modify_view =
       Option.map (fun (dir : dir) {f} ->
-        f dir.view.albums Data.album_attrs
+        f dir.observer.albums Data.album_attrs
       ) it.current
 *)
 (*
-    let view_mode = Option.map (fun (dir : dir) -> dir.view.albums) it.current
+    let view_mode = Option.map (fun (dir : dir) -> dir.observer.albums) it.current
     let attrs = Data.album_attrs
     let diff_attrs = Data.diff_attrs
 *)
@@ -312,11 +314,11 @@ let artists_view (st : state) (sec : section) : view =
 (*
     let modify_view =
       Option.map (fun (dir : dir) {f} ->
-        f dir.view.artists Data.artist_attrs
+        f dir.observer.artists Data.artist_attrs
       ) it.current
 *)
 (*
-    let view_mode = Option.map (fun (dir : dir) -> dir.view.artists) it.current
+    let view_mode = Option.map (fun (dir : dir) -> dir.observer.artists) it.current
     let attrs = Data.artist_attrs
     let diff_attrs = Data.diff_attrs
 *)
@@ -338,7 +340,7 @@ let iter_visible_sections (st : state) f =
 let current_is_grid (sec : section) =
   match sec.current with
   | None -> false
-  | Some dir -> dir.view.(sec.index).tracks.shown = Some `Grid
+  | Some dir -> dir.observer.(sec.index).tracks.shown = Some `Grid
 
 let drag (st : state) table_drag (module View : View) =
   let geo = st.geometry in
@@ -1905,7 +1907,7 @@ let run_edit_panel (st : state) =
     if not (Geometry.library_shown geo) then None else
     List.find_opt (fun (sec : section) ->
       Option.exists (fun (dir : dir) ->
-        dir.view.(sec.index).tracks.shown <> None
+        dir.observer.(sec.index).tracks.shown <> None
       ) sec.current &&
       ( sec.tracks.focus || sec.albums.focus || sec.artists.focus ||
         sec.browser.focus || sec.search.focus )

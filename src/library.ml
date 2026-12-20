@@ -134,7 +134,7 @@ let ok lib =
     Table.ok ("artists " ^ s) sec.artists @
     Table.ok ("albums " ^ s) sec.albums @
     Table.ok ("tracks " ^ s) sec.tracks @
-    check "root folded" (not lib.root.view.(i).folded) @
+    check "root folded" (not lib.root.observer.(i).folded) @
     check "browser nonempty" (Table.length sec.browser > 0) @
     check "artists pos unset" (sec.artists.pos = None || sec.artists.pos = Some 0) @
     check "albums pos unset" (sec.albums.pos = None || sec.albums.pos = Some 0) @
@@ -507,21 +507,21 @@ let current_is_viewlist = current_is Data.is_viewlist
 
 let current_is_shown_playlist sec =
   current_is (fun (dir : dir) ->
-    dir.view.(sec.index).tracks.shown <> None && Data.is_playlist dir) sec
+    dir.observer.(sec.index).tracks.shown <> None && Data.is_playlist dir) sec
 
 let current_is_shown_viewlist sec =
   current_is (fun (dir : dir) ->
-    dir.view.(sec.index).tracks.shown <> None && Data.is_viewlist dir) sec
+    dir.observer.(sec.index).tracks.shown <> None && Data.is_viewlist dir) sec
 
 let current_is_plain_playlist sec =
   current_is (fun (dir : dir) ->
     sec.search.text = "" &&
     not (Table.has_selection sec.artists) &&
     not (Table.has_selection sec.albums) &&
-    dir.view.(sec.index).tracks.shown <> None && Data.is_playlist dir
+    dir.observer.(sec.index).tracks.shown <> None && Data.is_playlist dir
 (*
-    dir.view.tracks.sorting <> [] &&
-    List.hd dir.view.tracks.sorting = (`Pos, `Asc)
+    dir.observer.(sec.index).tracks.sorting <> [] &&
+    List.hd dir.observer.(sec.index).tracks.sorting = (`Pos, `Asc)
 *)
   ) sec
 
@@ -648,15 +648,9 @@ struct
     ])
 
   let dir (x : dir) =
-    let views' = Array.copy x.view in
+    let views' = Array.copy x.observer in
     Array.sort compare views';
     views false views'.(Array.length views' - 1)  (* save most recent *)
-(*
-    if max_sections = 1 then
-      views false x.view.(0)
-    else
-      array (views false) x.view
-*)
 
   let browsers (x : dir) =
     let entry = function
@@ -665,7 +659,7 @@ struct
     in
     let rec tree (dir : dir) =
       let tail = List.concat_map tree (Iarray.to_list dir.children) in
-      let folded = Array.map (fun view -> view.folded) dir.view in
+      let folded = Array.map (fun view -> view.folded) dir.observer in
       if Array.for_all Fun.id folded then
         tail
       else
@@ -706,37 +700,23 @@ struct
     )
 
   let dir u (dir : dir) =
-(*
-    let us = (array Fun.id ||| Array.make 1) u in
-    Array.iteri (fun i ui ->
-      if i < max_sections then
-      (
-*)
-        let i = 0 in  (* only restore first view, init rest to non-custom *)
-        let ui = u in
-        views_noncustom dir.view.(i) ui;
-        if dir.view.(i).custom <> 0.0 then
-        (
-          let view = dir.view.(i) in
-          let view' = views ui in
-          view'.folded <- view.folded;
-          view'.artists.table <- view.artists.table;
-          view'.albums.table <- view.albums.table;
-          view'.tracks.table <- view.tracks.table;
-          dir.view.(i) <- view';
-        )
-(*
-      )
-    ) us
-*)
+    views_noncustom dir.observer.(0) u;
+    if dir.observer.(0).custom <> 0.0 then
+    (
+      let views' = views u in
+      Array.iter (fun views ->
+        views.custom <- 1.0;
+        update_views views views'
+      ) dir.observer
+    )
 
   let browsers u =
     let entry = array bool ||| (bool >-> Array.make 1) in
     let map = Map.of_list (map entry u) in
     let rec tree (dir : dir) =
       Option.iter (fun bs ->
-        for i = 0 to min (Array.length bs) (Array.length dir.view) - 1 do
-          dir.view.(i).folded <- bs.(i)
+        for i = 0 to min (Array.length bs) (Array.length dir.observer) - 1 do
+          dir.observer.(i).folded <- bs.(i)
         done
       ) (Map.find_opt dir.path map);
       Iarray.iter tree dir.children
@@ -759,12 +739,17 @@ let dir_name dir =
 
 let save_dir sec dir =
   let file = dir_name dir in
-  let view = dir.view.(sec.index) in
-  if view.custom <> 0.0 || not view.folded then
+  let views = dir.observer.(sec.index) in
+  if views.custom <> 0.0 || not views.folded then
   (
     Storage.save_string file (fun () ->
       Text.print (Print.dir dir)
-    )
+    );
+    (* Propagate views to other sections *)
+    for i = 0 to max_sections - 1 do
+      if i <> sec.index then
+        update_views dir.observer.(i) views
+    done;
   )
   else if Storage.exists file then
   (
@@ -779,18 +764,14 @@ let rec load_dir lib (dir : dir) =
     with Text.Syntax_error _ | Text.Type_error as exn ->
       Storage.log_exn "parse" exn ("while loading view state for " ^ dir.path)
   );
-  if Array.exists (fun views -> views.custom = 0.0) dir.view then
+  if Array.exists (fun views -> views.custom = 0.0) dir.observer then
   (
     Option.iter (fun parent ->
       load_dir lib parent;
       Array.iteri (fun i views ->
         if views.custom = 0.0 then
-        (
-          (* Secondary views inherit from primary, primary ones from parent *)
-          let from = if i = 0 then parent else dir in
-          update_views views from.view.(0)
-        )
-      ) dir.view;
+          update_views views parent.observer.(i)
+      ) dir.observer;
     ) (find_parent lib dir);
     Array.iteri (fun i views ->
       if views.custom = 0.0 then
@@ -812,7 +793,7 @@ let rec load_dir lib (dir : dir) =
           views.custom <- 0.5;
         )
       )
-    ) dir.view
+    ) dir.observer
   );
   if is_viewlist dir then
   (
@@ -1304,7 +1285,7 @@ let forget_dir sec =
         if Table.is_untouched tab then view.table <- None;
       ) view.table
     in
-    let views = dir.view.(sec.index) in
+    let views = dir.observer.(sec.index) in
     forget_view views.artists;
     forget_view views.albums;
     forget_view views.tracks;
@@ -1330,9 +1311,9 @@ let select_dir sec i =
     Table.select sec.browser i i;
     forget_dir sec;
     sec.current <- Some dir;
-    sec.artists <- remember_view dir.view.(sec.index).artists 0;
-    sec.albums <- remember_view dir.view.(sec.index).albums 0;
-    sec.tracks <- remember_view dir.view.(sec.index).tracks 100;
+    sec.artists <- remember_view dir.observer.(sec.index).artists 0;
+    sec.albums <- remember_view dir.observer.(sec.index).albums 0;
+    sec.tracks <- remember_view dir.observer.(sec.index).tracks 100;
     load_dir sec.library dir;
     if Data.is_playlist dir then
       rescan_playlist sec.library (Some sec) `Thorough dir
@@ -1349,7 +1330,7 @@ let refresh_browser sec =
     Option.iter (fun (cur : dir) ->
       if cur.path = dir.path then sec.current <- Some dir) current;
     dir :: (
-      if dir.view.(sec.index).folded
+      if dir.observer.(sec.index).folded
       then acc
       else Iarray.fold_right entries dir.children acc
     )
@@ -1444,7 +1425,7 @@ let rotate_sections lib i n d =
     array_rotate lib.scan.albums_busy i n d;
     array_rotate lib.scan.tracks_busy i n d;
     Data.iter_dir (fun (dir : dir) ->
-      array_rotate dir.view i n d
+      array_rotate dir.observer i n d
     ) lib.root;
   )
 
@@ -1546,7 +1527,7 @@ let refresh_view sec (tab : _ Table.t) selection attr_string sorting key set f =
         Option.value sec.query ~default: Query.full_query
     in
     let entries = f dir query (is_playlist dir) in
-    sort attr_string (sorting dir.view) entries;
+    sort attr_string (sorting dir.observer) entries;
     Mutex.protect tab.mutex (fun () ->
       Table.set tab entries;
       Table.restore_selection tab key set selection;
@@ -1733,7 +1714,7 @@ let refresh_after_rescan lib =
 
 let reorder sec tab sorting attr_string key set =
   Option.iter (fun (dir : dir) ->
-    let s = sorting dir.view in
+    let s = sorting dir.observer in
     if s <> [] then
     (
       let selection = Table.save_selection tab in
@@ -1764,23 +1745,23 @@ let copy_views sec =
     let lib = sec.library in
     let views =
       match lib.views_clip with Some x -> x | None -> make_views_for' lib "" in
-    update_views views current.view.(sec.index);
+    update_views views current.observer.(sec.index);
     lib.views_clip <- Some views;
   ) sec.current
 
 let paste_views sec =
   Option.iter (fun (current : dir) ->
     Option.iter (fun clip ->
-      update_views current.view.(sec.index) clip
+      update_views current.observer.(sec.index) clip
     ) sec.library.views_clip
   ) sec.current
 
 let default_views sec =
   Option.iter (fun (current : dir) ->
     let lib = sec.library in
-    let view = make_views_for' lib current.path in
-    view.folded <- current.view.(sec.index).folded;
-    current.view.(sec.index) <- view;
+    let views = make_views_for' lib current.path in
+    views.folded <- current.observer.(sec.index).folded;
+    current.observer.(sec.index) <- views;
     save_dir sec current;
   ) sec.current
 
@@ -1794,7 +1775,7 @@ let template_views sec =
 *)
     else
       set_views_dir_default
-    ) sec.library current.view.(sec.index);
+    ) sec.library current.observer.(sec.index);
     save_dir sec current;
   ) sec.current
 
@@ -1802,7 +1783,7 @@ let inherit_views sec deep =
   Option.iter (fun (current : dir) ->
     Iarray.iter (
       (if deep then Data.iter_dir else (@@)) (fun dir ->
-        touch_views dir.view.(sec.index);
+        touch_views dir.observer.(sec.index);
         save_dir sec dir;
       )
     ) current.children
@@ -1812,10 +1793,10 @@ let propagate_views sec deep =
   Option.iter (fun (current : dir) ->
     Iarray.iter (
       (if deep then Data.iter_dir else Fun.id) (fun dir ->
-        update_views dir.view.(sec.index) current.view.(sec.index);
-        let custom = current.view.(sec.index).custom in
+        update_views dir.observer.(sec.index) current.observer.(sec.index);
+        let custom = current.observer.(sec.index).custom in
         if custom <> 0.0 then
-          touch_views dir.view.(sec.index);
+          touch_views dir.observer.(sec.index);
         save_dir sec dir;
       )
     ) current.children
@@ -1825,10 +1806,10 @@ let propagate_views sec deep =
 (* Folding directories *)
 
 let rec fold_dir sec dir fold =
-  if fold <> dir.view.(sec.index).folded then
+  if fold <> dir.observer.(sec.index).folded then
   (
     let current = sec.current in
-    dir.view.(sec.index).folded <- fold;
+    dir.observer.(sec.index).folded <- fold;
     save_dir sec dir;
     save_browsers sec.library;
     refresh_browser sec;
@@ -1998,7 +1979,7 @@ let normalize_playlist sec =
     refresh_artists_albums_tracks_sync sec;  (* could be slow... *)
   );
   let dir = Option.get sec.current in
-  match dir.view.(sec.index).tracks.sorting with
+  match dir.observer.(sec.index).tracks.sorting with
   | (`Pos, `Asc)::_ -> `Asc
   | (`Pos, `Desc)::_ ->
     let selection = Table.save_selection sec.tracks in

@@ -132,17 +132,17 @@ type track =
   mutable memo : memo option;
 }
 
-type 'view dir =
+type 'observer dir =
 {
   path : path;  (* primary *)
   parent : path option;
   nest : int;
   mutable name : string;
-  mutable children : 'view dir iarray;
+  mutable children : 'observer dir iarray;
   mutable tracks : track iarray;
   mutable search : string; (* for view lists *)
   mutable error : string;  (* for view lists *)
-  mutable view : 'view;
+  mutable observer : 'observer;
 }
 
 
@@ -205,7 +205,7 @@ let date_of_year y =
 
 (* Constructors *)
 
-let make_dir path parent nest view : 'a dir =
+let make_dir path parent nest observer : 'a dir =
   {
     path;
     parent;
@@ -215,7 +215,7 @@ let make_dir path parent nest view : 'a dir =
     tracks = [||];
     search = "";
     error = "";
-    view;
+    observer;
   }
 
 let make_file () : file =
@@ -883,17 +883,17 @@ struct
       memo = None;
     })
 
-  let rec dir make_view =
+  let rec dir make_observer =
     record (fun r -> {
       path = string (r $ "path");
       parent = option string (r $ "parent");
       nest = int (r $ "nest");
       name = string (r $ "name");
-      children = iarray (dir make_view) (r $ "children");
+      children = iarray (dir make_observer) (r $ "children");
       tracks = iarray track (r $ "tracks");
       search = string (r $ "search");
       error = string (r $ "error");
-      view = make_view ();
+      observer = make_observer ();
     })
 
   let order = enum Print.order_enum
@@ -1089,18 +1089,18 @@ struct
       }
     )
 
-  let rec dir make_view =
+  let rec dir make_observer =
     record (fun n buf ->
       if n <> 7 && n <> 8 then error buf;
       let path = string buf in
       let parent = option string buf in
       let nest = Option.value (option nat buf) ~default: (-1) in
       let name = string buf in
-      let children = iarray (dir make_view) buf in
+      let children = iarray (dir make_observer) buf in
       let tracks = iarray track buf in
       let search = if n = 8 then string buf else "" in
       let error = string buf in
-      let view = make_view path in
-      {path; parent; nest; name; children; tracks; search; error; view}
+      let observer = make_observer path in
+      {path; parent; nest; name; children; tracks; search; error; observer}
     )
 end
