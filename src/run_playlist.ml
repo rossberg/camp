@@ -269,7 +269,7 @@ let run (st : state) =
     let search =
       match i_opt with
       | Some i when not (Data.is_separator tab.entries.(i)) ->
-        Track.split_name (Track.name tab.entries.(i))
+        Data.fields_of_name (Track.name tab.entries.(i))
       | _ -> []
     in
     Run_view.(edit_menu st (playlist_view st) search search i_opt)

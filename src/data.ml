@@ -334,13 +334,14 @@ let fields_of_name name =
     if i >= len then [] else
     if j >= len then [String.drop_first i name] else
     match String.index_from_opt name j '-' with
-    | Some j when j < len - 1 ->
-      if name.[j - 1] <> ' ' || name.[j + 1] <> ' ' then
-        find i (j + 2)
+    | Some k when k < len - 1 ->
+      if name.[k - 1] <> ' ' || name.[k + 1] <> ' ' then
+        find i (k + 2)
       else
-        String.sub name i (j - i - 1) :: find (j + 2) (j + 4)
+        String.sub name i (k - i - 1) :: find (k + 2) (k + 4)
     | _ -> [String.drop_first i name]
   in find 0 2
+
 
 let fields_of_path path =
   if M3u.is_separator path then

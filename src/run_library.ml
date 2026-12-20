@@ -1160,7 +1160,7 @@ let run_view (st : state) (sec : section)
         | _, _ -> []
       and row_search =
         match i_opt with
-        | Some i -> Track.split_name (attr_string entries.(i) row_attr)
+        | Some i -> Data.fields_of_name (attr_string entries.(i) row_attr)
         | _ -> []
       in
       if editable then

@@ -25,7 +25,7 @@ let name_of_meta path (meta : Meta.t) =
   if meta.artist <> "" && meta.title <> "" then
     meta.artist ^ " - " ^ meta.title
   else if meta.title <> "" then
-    "[unknown] - " ^ meta.title
+    meta.title
   else
     name_of_path path
 
@@ -34,21 +34,6 @@ let name track =
   match track.meta with
   | Some meta -> name_of_meta track.path meta
   | None -> name_of_path track.path
-
-
-let split_name s =
-  let len = String.length s in
-  let rec loop i j ss =
-    if i = len then ss else
-    match String.index_from_opt s j ' ' with
-    | Some k when k <> i && k < len - 3 ->
-      if s.[k + 1] = '-' && s.[k + 2] = ' ' then
-        loop (k + 3) (k + 3) (String.sub s i (k - i) :: ss)
-      else
-        loop i (k + 1) ss
-    | Some k -> loop i (k + 1) ss
-    | None -> if i = 0 then [] else String.drop_first i s :: ss
-  in List.rev (loop 0 0 [])
 
 
 let time track =
@@ -79,6 +64,11 @@ let to_m3u_item track = to_m3u_item' Fun.id track
 let to_m3u_item_reloc dir track =
   to_m3u_item' (M3u.reloc_path !m3u_reloc dir) track
 
+let meta_of_fields = function
+  | [] -> None
+  | [title] -> Some ("", title)
+  | artist::titles -> Some (artist, String.concat " - " titles)
+
 let of_m3u_item (item : M3u.item) =
   let track = Data.make_track item.path in
   if M3u.is_separator track.path then
@@ -89,17 +79,14 @@ let of_m3u_item (item : M3u.item) =
     Option.iter (fun (artist, title) ->
       let meta = Meta.meta track.path None in
       track.meta <- Some {meta with artist; title; length = float info.time}
-    ) (artist_title (fields_of_name info.title))
+    ) (meta_of_fields (fields_of_name info.title))
   ) item.info;
   if track.meta = None then
   (
-    match split_name (name_of_path track.path) with
-    | [] -> ()
-    | [title] ->
-      track.meta <- Some {(Meta.meta track.path None) with title}
-    | artist::titles ->
-      let title = String.concat " - " titles in
-      track.meta <- Some {(Meta.meta track.path None) with artist; title}
+    Option.iter (fun (artist, title) ->
+      let meta = Meta.meta track.path None in
+      track.meta <- Some {meta with artist; title}
+    ) (meta_of_fields (fields_of_name (name_of_path track.path)))
   );
   track
 
