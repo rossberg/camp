@@ -114,7 +114,7 @@ let foci_section st (sec : Library.section) =
   match sec.current with
   | None -> []
   | Some dir ->
-    let views = dir.observer.(sec.index) in
+    let views = dir.observer.(sec.index).views in
     (if views.artists.shown <> None && not (Library.refresh_artists_is_busy sec) then
       [foci_table f sec.artists] else []) @
     (if views.albums.shown <> None && not (Library.refresh_albums_is_busy sec) then

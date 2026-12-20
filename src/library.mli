@@ -4,22 +4,20 @@ open Data
 
 type display = [`Table | `Grid]
 
-type ('data, 'attr) view =
+type 'attr view =
 {
   mutable shown : display option;
   mutable columns : 'attr columns;
   mutable sorting : 'attr sorting;
-  mutable table : ('data, Cache.t) Table.t option;
 }
 
-type artists_view = (artist, artist_attr_ex) view
-type albums_view = (album, album_attr_ex) view
-type tracks_view = (track, track_attr_ex) view
+type artists_view = artist_attr_ex view
+type albums_view = album_attr_ex view
+type tracks_view = track_attr_ex view
 
 type views =
 {
   mutable custom : time;  (* most recent change; 0.0 = non-custom *)
-  mutable folded : bool;
   mutable divider_width : int;
   mutable divider_height : int;
   artists : artists_view;
@@ -27,8 +25,16 @@ type views =
   tracks : tracks_view;
 }
 
-type observer = views array
-type dir = observer Data.dir
+type observer =
+{
+  mutable folded : bool;
+  mutable views : views;  (* shared between all observers *)
+  artists : (artist, Cache.t) Table.t option ref;
+  albums : (album, Cache.t) Table.t option ref;
+  tracks : (track, Cache.t) Table.t option ref;
+}
+
+type dir = observer array Data.dir
 type scan
 type cover
 
@@ -75,6 +81,7 @@ val make_views : unit -> views
 val make_views_none : unit -> views
 val clone_views : views -> views
 val update_views : views -> views -> unit
+val make_observers : bool -> views -> observer array
 
 
 (* Validation *)

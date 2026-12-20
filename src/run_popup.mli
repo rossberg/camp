@@ -14,7 +14,7 @@ val header_menu :
   State.t ->
   Library.section option ->
   ('c, 'd) Table.t ->
-  ('c, [< Data.any_attr_ex > `Custom] as 'a) Library.view ->
+  ([< Data.any_attr_ex > `Custom] as 'a) Library.view ->
   ('x, 'b) Data.kind ->
   int -> 'a list -> 'a list ->
   (unit -> unit) option ->

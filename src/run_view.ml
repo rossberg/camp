@@ -224,7 +224,7 @@ let tracks_view (st : state) (sec : section) : view =
       if st.geometry.lower_shown.(sec.index) then Lower.area else Left.area
     let is_grid =
       Option.exists (fun (dir : dir) ->
-        dir.observer.(sec.index).tracks.shown = Some `Grid
+        dir.observer.(sec.index).views.tracks.shown = Some `Grid
       ) it.current
     let line, page =
       let open SectionUi.View in
@@ -267,7 +267,7 @@ let albums_view (st : state) (sec : section) : view =
       if st.geometry.right_shown.(sec.index) then Right.area else Left.area
     let is_grid =
       Option.exists (fun (dir : dir) ->
-        dir.observer.(sec.index).albums.shown = Some `Grid
+        dir.observer.(sec.index).views.albums.shown = Some `Grid
       ) it.current
     let line, page =
       let open SectionUi.View in
@@ -340,7 +340,7 @@ let iter_visible_sections (st : state) f =
 let current_is_grid (sec : section) =
   match sec.current with
   | None -> false
-  | Some dir -> dir.observer.(sec.index).tracks.shown = Some `Grid
+  | Some dir -> dir.observer.(sec.index).views.tracks.shown = Some `Grid
 
 let drag (st : state) table_drag (module View : View) =
   let geo = st.geometry in
@@ -1907,7 +1907,7 @@ let run_edit_panel (st : state) =
     if not (Geometry.library_shown geo) then None else
     List.find_opt (fun (sec : section) ->
       Option.exists (fun (dir : dir) ->
-        dir.observer.(sec.index).tracks.shown <> None
+        dir.observer.(sec.index).views.tracks.shown <> None
       ) sec.current &&
       ( sec.tracks.focus || sec.albums.focus || sec.artists.focus ||
         sec.browser.focus || sec.search.focus )

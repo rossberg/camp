@@ -241,7 +241,6 @@ let make () =
           shown = Some `Table;
           sorting = [];
           columns = [|`Pos, 0; `Name, 0; `Length, 0|];
-          table = Some table;
         }
     }
   in

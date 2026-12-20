@@ -133,7 +133,7 @@ let remove_list (st : state) (sec : section) =
   ) sec.current
 
 
-let create_list (st : state) (sec : section) ext s view_opt path =
+let create_list (st : state) (sec : section) ext s views_opt path =
   (match Library.find_dir st.library File.(dir path // "") with
   | None ->
     Library.error st.library (Some sec)
@@ -150,11 +150,10 @@ let create_list (st : state) (sec : section) ext s view_opt path =
     | None -> raise (Sys_error "library is out of sync")
     | Some dir ->
       Library.fold_dir sec parent false;
-      Option.iter (fun view ->
-        dir.observer <- Array.init Library.max_sections
-          (fun i -> if i = 0 then view else Library.make_views ())
-      ) view_opt;
-      if view_opt = None then Library.clear_search sec;
+      Option.iter (fun views ->
+        Array.iter (fun obs -> obs.Library.views <- views) dir.observer
+      ) views_opt;
+      if views_opt = None then Library.clear_search sec;
       State.focus_library st sec.browser;
       Option.iter (Library.select_dir sec)
         (Array.find_index ((==) dir) sec.browser.entries)
@@ -180,7 +179,7 @@ let create_viewlist_avail _st (sec : section) =
 let create_viewlist (st : state) (sec : section) =
   Option.iter (fun (dir : dir) ->
     let query = Library.make_viewlist sec dir in
-    let views = Library.clone_views dir.observer.(sec.index) in
+    let views = Library.clone_views dir.observer.(sec.index).views in
     let path = if Data.is_dir dir then dir.path else File.dir dir.path in
     Run_filesel.filesel st `File `Write path ".m3v"
       (create_list st sec ".m3v" query (Some views));
@@ -736,18 +735,17 @@ let run_browser (st : state) (sec : section) =
     let have_dir = active && sec.current <> None in
     let default =
       if Array.length entries > 0 then entries.(0) else
-      Data.make_dir "" None 0
-        (Array.init Library.max_sections (fun _ -> Library.make_views ()))
+      Data.make_dir "" None 0 (Library.make_observers true (Library.make_views ()))
     in
     let dir = Option.value sec.current ~default in
-    let views = dir.observer.(sec.index) in
+    let views = dir.observer.(sec.index).views in
     let cycle_shown = function
       | None -> Some `Table
       | Some `Table -> Some `Grid
       | Some `Grid -> None
     in
 
-    let nothing_shown (view : Library.views) =
+    let nothing_shown (views : Library.views) =
       views.artists.shown = None &&
       views.albums.shown = None &&
       views.tracks.shown = None
@@ -899,7 +897,7 @@ let run_view (st : state) (sec : section)
     layout
     (tab : _ Table.t) busy_tab dep_tab
     refresh_is_busy refresh_deps reorder
-    (view : (_, [< Data.any_attr_ex]) Library.view) (views : Library.views)
+    (view : [< Data.any_attr_ex] Library.view) (views : Library.views)
     kind attr_string prim_attr all_attrs row_attr
     path_of text_of color_of
     selected_tracks clicked_tracks
@@ -1222,9 +1220,8 @@ let no_dir (st : state) =
   match !no_dir with
   | Some dir -> dir
   | None ->
-    let views =
-      Array.init Library.max_sections (fun _ -> Library.make_views_none ()) in
-    let dir = Data.make_dir "" None 0 views in
+    let obs = Library.make_observers true (Library.make_views_none ()) in
+    let dir = Data.make_dir "" None 0 obs in
     no_dir := Some dir;
     dir
 
@@ -1233,7 +1230,7 @@ let adjust_views (st : state) (sec : section) =
 
   let have_dir = sec.current <> None in
   let dir = Option.value sec.current ~default: (no_dir st) in
-  let views = dir.observer.(sec.index) in
+  let views = dir.observer.(sec.index).views in
 
   let show_artists = have_dir && views.artists.shown <> None in
   let show_albums = have_dir && views.albums.shown <> None in
@@ -1257,7 +1254,7 @@ let run_views (st : state) (sec : section) =
 
   let have_dir = sec.current <> None in
   let dir = Option.value sec.current ~default: (no_dir st) in
-  let views = dir.observer.(sec.index) in
+  let views = dir.observer.(sec.index).views in
 
   let show_artists = have_dir && views.artists.shown <> None in
   let show_albums = have_dir && views.albums.shown <> None in
@@ -1342,8 +1339,9 @@ let run_views (st : state) (sec : section) =
       (
         geo.left_widths.(sec.index) <- left_width';
         let abs_width, _ = Geometry.abstract_view_geo geo sec.index in
-        dir.observer.(sec.index).divider_width <- abs_width;
-        Library.touch_views dir.observer.(sec.index);
+        let views = dir.observer.(sec.index).views in
+        views.divider_width <- abs_width;
+        Library.touch_views views;
         Library.save_dir sec dir;
       )
     );
@@ -1414,8 +1412,9 @@ let run_views (st : state) (sec : section) =
       (
         geo.upper_heights.(sec.index) <- upper_height';
         let _, abs_height = Geometry.abstract_view_geo geo sec.index in
-        dir.observer.(sec.index).divider_height <- abs_height;
-        Library.touch_views dir.observer.(sec.index);
+        let views = dir.observer.(sec.index).views in
+        views.divider_height <- abs_height;
+        Library.touch_views views;
         Library.save_dir sec dir;
       )
     );
@@ -1591,7 +1590,7 @@ let run_browse_buttons (st : state) (sec : section) =
     (
       (* Click on Rescan (Scan) button: rescan directory, view, or files *)
       Option.iter (fun (dir : dir) ->
-        let views = dir.observer.(sec.index) in
+        let views = dir.observer.(sec.index).views in
         if views.tracks.shown <> None && Table.has_selection sec.tracks then
           Library.rescan_tracks lib `Thorough (Library.selected sec)
         else if

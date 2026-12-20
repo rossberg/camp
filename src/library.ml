@@ -22,22 +22,20 @@ type time = float
 
 type display = [`Table | `Grid]
 
-type ('data, 'attr) view =
+type 'attr view =
 {
   mutable shown : display option;
   mutable columns : 'attr columns;
   mutable sorting : 'attr sorting;
-  mutable table : ('data, Cache.t) Table.t option;
 }
 
-type artists_view = (artist, artist_attr_ex) view
-type albums_view = (album, album_attr_ex) view
-type tracks_view = (track, track_attr_ex) view
+type artists_view = artist_attr_ex view
+type albums_view = album_attr_ex view
+type tracks_view = track_attr_ex view
 
 type views =
 {
   mutable custom : time;  (* most recent change; 0.0 = non-custom *)
-  mutable folded : bool;
   mutable divider_width : int;
   mutable divider_height : int;
   artists : artists_view;
@@ -45,8 +43,16 @@ type views =
   tracks : tracks_view;
 }
 
-type observer = views array
-type dir = observer Data.dir
+type observer =
+{
+  mutable folded : bool;
+  mutable views : views;
+  artists : (artist, Cache.t) Table.t option ref;
+  albums : (album, Cache.t) Table.t option ref;
+  tracks : (track, Cache.t) Table.t option ref;
+}
+
+type dir = observer array Data.dir
 
 type cover =
   | NoCover
@@ -212,7 +218,7 @@ let playlist_columns : track_attr_ex columns =
   Iarray.append [|`Pos, 30|] tracks_columns
 
 let make_view shown columns sorting : _ view =
-  { shown; columns; sorting; table = None }
+  { shown; columns; sorting }
 
 let copy_view (view : _ view) =
   { view with shown = view.shown }
@@ -224,7 +230,6 @@ let tracks_default_view = make_view (Some `Table) tracks_columns tracks_sorting
 let default_views =
   {
     custom = 0.0;
-    folded = true;
     divider_width = 100;
     divider_height = 100;
     artists = make_view None [||] [];
@@ -241,9 +246,17 @@ let make_views () : views =
     tracks = copy_view tracks_default_view;
   }
 
-let root_default_views _ =
+let make_observer folded views : observer =
+  { folded;
+    views;
+    artists = ref None;
+    albums = ref None;
+    tracks = ref None;
+  }
+
+
+let root_default_views =
   { (make_views ()) with
-    folded = false;
     artists = make_view (Some `Table) artists_columns artists_sorting;
     albums = make_view (Some `Table) albums_columns albums_sorting
   }
@@ -266,7 +279,6 @@ let touch_views (views : views) =
 let clone_views (views : views) =
   {
     custom = 0.0;
-    folded = true;
     divider_width = views.divider_width;
     divider_height = views.divider_height;
     artists = copy_view views.artists;
@@ -280,7 +292,7 @@ let update_view (view : _ view) (from : _ view) =
   view.sorting <- from.sorting
 
 let update_views (views : views) (from : views) =
-  (* .folded and .custom are left untouched! *)
+  (* .custom is left untouched *)
   views.divider_width <- from.divider_width;
   views.divider_height <- from.divider_height;
   update_view views.artists from.artists;
@@ -288,20 +300,25 @@ let update_views (views : views) (from : views) =
   update_view views.tracks from.tracks
 
 
-let make_views_for' lib path : views =
+let views_for lib path : views =
   if path = "" then
-    root_default_views ()
+    root_default_views
   else if is_playlist_path path || is_viewlist_path path then
-    clone_views lib.views_playlist_default
+    lib.views_playlist_default
 (*
   else if is_album_path path then
-    clone_views lib.views_album_default
+    lib.views_album_default
 *)
   else
-    clone_views lib.views_dir_default
+    lib.views_dir_default
 
-let make_views_for lib path : views array =
-  Array.init max_sections (fun _ -> make_views_for' lib path)
+let make_observers folded views : observer array =
+  (* Views are shared *)
+  let views' = clone_views views in
+  Array.init max_sections (fun _ -> make_observer folded views')
+
+let make_observers_for lib path : observer array =
+  make_observers (path <> "") (views_for lib path)
 
 
 (* Refresh Thread *)
@@ -411,8 +428,8 @@ let make_section library index =
   sec
 
 let make () =
-  let root_views = Array.init max_sections root_default_views in
-  let root = Data.make_dir "" None (-1) root_views in
+  let root_obs = make_observers false root_default_views in
+  let root = Data.make_dir "" None (-1) root_obs in
   root.name <- "All";
   let lib =
     {
@@ -508,28 +525,30 @@ let current_is_viewlist = current_is Data.is_viewlist
 
 let current_is_shown_playlist sec =
   current_is (fun (dir : dir) ->
-    dir.observer.(sec.index).tracks.shown <> None && Data.is_playlist dir) sec
+    dir.observer.(sec.index).views.tracks.shown <> None && Data.is_playlist dir
+  ) sec
 
 let current_is_shown_viewlist sec =
   current_is (fun (dir : dir) ->
-    dir.observer.(sec.index).tracks.shown <> None && Data.is_viewlist dir) sec
+    dir.observer.(sec.index).views.tracks.shown <> None && Data.is_viewlist dir
+  ) sec
 
 let current_is_plain_playlist sec =
   current_is (fun (dir : dir) ->
     sec.search.text = "" &&
     not (Table.has_selection sec.artists) &&
     not (Table.has_selection sec.albums) &&
-    dir.observer.(sec.index).tracks.shown <> None && Data.is_playlist dir
+    dir.observer.(sec.index).views.tracks.shown <> None && Data.is_playlist dir
 (*
-    dir.observer.(sec.index).tracks.sorting <> [] &&
-    List.hd dir.observer.(sec.index).tracks.sorting = (`Pos, `Asc)
+    dir.observer.(sec.index).views.tracks.sorting <> [] &&
+    List.hd dir.observer.(sec.index).views.tracks.sorting = (`Pos, `Asc)
 *)
   ) sec
 
 
-let artists_sorting sec (views : views array) = views.(sec.index).artists.sorting
-let albums_sorting sec (views : views array) = views.(sec.index).albums.sorting
-let tracks_sorting sec (views : views array) = views.(sec.index).tracks.sorting
+let artists_sorting (views : views) = views.artists.sorting
+let albums_sorting (views : views) = views.albums.sorting
+let tracks_sorting (views : views) = views.tracks.sorting
 
 
 (* Lookup *)
@@ -617,7 +636,7 @@ let save_db lib =
 
 let load_db lib =
   Storage.load_string library_name (fun s ->
-    lib.root <- Bin.decode (Data.Decode.dir (make_views_for lib)) s;
+    lib.root <- Bin.decode (Data.Decode.dir (make_observers_for lib)) s;
   )
 
 let _ = save_db_fwd := save_db
@@ -649,9 +668,7 @@ struct
     ])
 
   let dir (x : dir) =
-    let views' = Array.copy x.observer in
-    Array.sort compare views';
-    views false views'.(Array.length views' - 1)  (* save most recent *)
+    views false x.observer.(0).views
 
   let browsers (x : dir) =
     let entry = function
@@ -679,14 +696,12 @@ struct
       shown = option display (r $ "shown");
       columns = Data.Parse.columns attr (r $ "columns");
       sorting = Data.Parse.sorting attr (r $ "sort");
-      table = None;
     })
 
   let views : t -> views =
     record (fun r -> {
       custom = default 1.0
         (bool >-> fun b -> if b then 1.0 else 0.0) (r $? "custom");
-      folded = true;  (* stored in browser.conf *)
       divider_width = int (r $ "div_w");
       divider_height = int (r $ "div_h");
       artists = view Data.Parse.artist_attr_ex (r $ "artists");
@@ -694,21 +709,16 @@ struct
       tracks = view Data.Parse.track_attr_ex (r $ "tracks");
     })
 
-  let views_noncustom (views : views) =
+  let views_custom : t -> bool =
     record (fun r ->
-      apply (r $? "custom") bool
-        (fun b -> views.custom <- if b then 1.0 else 0.0);
+      default false bool (r $? "custom")
     )
 
   let dir u (dir : dir) =
-    views_noncustom dir.observer.(0) u;
-    if dir.observer.(0).custom <> 0.0 then
+    if views_custom u then
     (
-      let views' = views u in
-      Array.iter (fun views ->
-        views.custom <- 1.0;
-        update_views views views'
-      ) dir.observer
+      let views = views u in
+      Array.iter (fun obs -> obs.views <- views) dir.observer
     )
 
   let browsers u =
@@ -740,17 +750,17 @@ let dir_name dir =
 
 let save_dir sec dir =
   let file = dir_name dir in
-  let views = dir.observer.(sec.index) in
-  if views.custom <> 0.0 || not views.folded then
+  if dir.observer.(0).views.custom <> 0.0 then
   (
     Storage.save_string file (fun () ->
       Text.print (Print.dir dir)
     );
-    (* Propagate views to other sections *)
-    for i = 0 to max_sections - 1 do
-      if i <> sec.index then
-        update_views dir.observer.(i) views
-    done;
+    (* Save might be due to shared view change; dirty all tables for this dir *)
+    Array.iter (fun (obs : observer) ->
+      Option.iter Table.dirty !(obs.artists);
+      Option.iter Table.dirty !(obs.albums);
+      Option.iter Table.dirty !(obs.tracks);
+    ) dir.observer
   )
   else if Storage.exists file then
   (
@@ -765,36 +775,34 @@ let rec load_dir lib (dir : dir) =
     with Text.Syntax_error _ | Text.Type_error as exn ->
       Storage.log_exn "parse" exn ("while loading view state for " ^ dir.path)
   );
-  if Array.exists (fun views -> views.custom = 0.0) dir.observer then
+  let views = dir.observer.(0).views in  (* shared views *)
+  if views.custom = 0.0 then
   (
+    (* Default to parent's view *)
     Option.iter (fun parent ->
       load_dir lib parent;
-      Array.iteri (fun i views ->
-        if views.custom = 0.0 then
-          update_views views parent.observer.(i)
-      ) dir.observer;
+      update_views views parent.observer.(0).views;
     ) (find_parent lib dir);
-    Array.iteri (fun i views ->
-      if views.custom = 0.0 then
+    (* If still default, specialise for playlists *)
+    if views.custom = 0.0 then
+    (
+      if (is_playlist dir || is_viewlist dir)
+      && not (Iarray.exists (fun (x, _) -> x = `Pos) views.tracks.columns) then
       (
-        if (is_playlist dir || is_viewlist dir)
-        && not (Iarray.exists (fun (x, _) -> x = `Pos) views.tracks.columns) then
-        (
-          views.tracks.columns <-
-            Iarray.(append [|get playlist_columns 0|] views.tracks.columns);
-          views.tracks.sorting <- playlist_sorting @ views.tracks.sorting;
-          views.custom <- 0.5;
-        )
-        else if is_album dir && not (Iarray.exists
-          (fun (x, _) -> x = `Track || x = `DiscTrack) views.tracks.columns) then
-        (
-          views.tracks.columns <-
-            Iarray.(append [|get album_columns 0|] views.tracks.columns);
-          views.tracks.sorting <- album_sorting @ views.tracks.sorting;
-          views.custom <- 0.5;
-        )
+        views.tracks.columns <-
+          Iarray.(append [|get playlist_columns 0|] views.tracks.columns);
+        views.tracks.sorting <- playlist_sorting @ views.tracks.sorting;
+        views.custom <- 0.5;
       )
-    ) dir.observer
+      else if is_album dir && not (Iarray.exists
+        (fun (x, _) -> x = `Track || x = `DiscTrack) views.tracks.columns) then
+      (
+        views.tracks.columns <-
+          Iarray.(append [|get album_columns 0|] views.tracks.columns);
+        views.tracks.sorting <- album_sorting @ views.tracks.sorting;
+        views.custom <- 0.5;
+      )
+    )
   );
   if is_viewlist dir then
   (
@@ -1090,7 +1098,7 @@ let rec rescan_dir' lib sec_opt mode (origin : dir) =
       | None ->
         if change_if_new then Atomic.set lib.scan.changed true;
         Data.make_dir path' (Some parent_path) (parent.nest + 1)
-          (make_views_for lib path')
+          (make_observers_for lib path')
     in
     if File.is_dir path then
       let dir = subdir File.(path // "") false in
@@ -1278,18 +1286,18 @@ let selected_dir sec =
 
 let forget_dir sec =
   Option.iter (fun (dir : dir) ->
-    let forget_view view =
+    let forget tabref =
       Option.iter (fun tab ->
         Table.defocus tab;
         Table.uncache tab;
         (* Avoid keeping table around redundantly *)
-        if Table.is_untouched tab then view.table <- None;
-      ) view.table
+        if Table.is_untouched tab then tabref := None
+      ) !tabref
     in
-    let views = dir.observer.(sec.index) in
-    forget_view views.artists;
-    forget_view views.albums;
-    forget_view views.tracks;
+    let obs = dir.observer.(sec.index) in
+    forget obs.artists;
+    forget obs.albums;
+    forget obs.tracks;
   ) sec.current
 
 let deselect_dir sec =
@@ -1304,17 +1312,18 @@ let select_dir sec i =
   let dir = sec.browser.entries.(i) in
   if sec.current <> Some dir then
   (
-    let remember_view view n =
-      if view.table = None then view.table <- Some (Table.make n);
-      Option.get view.table
+    let remember tabref n =
+      if !tabref = None then tabref := Some (Table.make n);
+      Option.get !tabref
     in
     Table.deselect_all sec.browser;
     Table.select sec.browser i i;
     forget_dir sec;
+    let obs = dir.observer.(sec.index) in
     sec.current <- Some dir;
-    sec.artists <- remember_view dir.observer.(sec.index).artists 0;
-    sec.albums <- remember_view dir.observer.(sec.index).albums 0;
-    sec.tracks <- remember_view dir.observer.(sec.index).tracks 100;
+    sec.artists <- remember obs.artists 0;
+    sec.albums <- remember obs.albums 0;
+    sec.tracks <- remember obs.tracks 100;
     load_dir sec.library dir;
     if Data.is_playlist dir then
       rescan_playlist sec.library (Some sec) `Thorough dir
@@ -1528,7 +1537,7 @@ let refresh_view sec (tab : _ Table.t) selection attr_string sorting key set f =
         Option.value sec.query ~default: Query.full_query
     in
     let entries = f dir query (is_playlist dir) in
-    sort attr_string (sorting dir.observer) entries;
+    sort attr_string (sorting dir.observer.(sec.index).views) entries;
     Mutex.protect tab.mutex (fun () ->
       Table.set tab entries;
       Table.restore_selection tab key set selection;
@@ -1536,15 +1545,15 @@ let refresh_view sec (tab : _ Table.t) selection attr_string sorting key set f =
 
 let refresh_tracks_view sec (_, _, sel) f =
   refresh_view sec sec.tracks sel
-    Query.track_attr_ex_string (tracks_sorting sec) Query.track_key
+    Query.track_attr_ex_string tracks_sorting Query.track_key
     (module Query.TrackSet) f
 let refresh_albums_view sec (_, sel, _) f =
   refresh_view sec sec.albums sel
-    Query.album_attr_ex_string (albums_sorting sec) Query.album_key
+    Query.album_attr_ex_string albums_sorting Query.album_key
     (module Query.AlbumSet) f
 let refresh_artists_view sec (sel, _, _) f =
   refresh_view sec sec.artists sel
-    Query.artist_attr_ex_string (artists_sorting sec) Query.artist_key
+    Query.artist_attr_ex_string artists_sorting Query.artist_key
     (module Query.ArtistSet) f
 
 let refresh_tracks_sync' sec selections =
@@ -1715,7 +1724,7 @@ let refresh_after_rescan lib =
 
 let reorder sec tab sorting attr_string key set =
   Option.iter (fun (dir : dir) ->
-    let s = sorting dir.observer in
+    let s = sorting dir.observer.(sec.index).views in
     if s <> [] then
     (
       let selection = Table.save_selection tab in
@@ -1725,15 +1734,15 @@ let reorder sec tab sorting attr_string key set =
   ) sec.current
 
 let reorder_artists sec =
-  reorder sec sec.artists (artists_sorting sec)
+  reorder sec sec.artists artists_sorting
     Query.artist_attr_ex_string Query.artist_key (module Query.ArtistSet)
 
 let reorder_albums sec =
-  reorder sec sec.albums (albums_sorting sec)
+  reorder sec sec.albums albums_sorting
     Query.album_attr_ex_string Query.album_key (module Query.AlbumSet)
 
 let reorder_tracks sec =
-  reorder sec sec.tracks (tracks_sorting sec)
+  reorder sec sec.tracks tracks_sorting
     Query.track_attr_ex_string Query.track_key (module Query.TrackSet)
 
 
@@ -1744,25 +1753,24 @@ let set_views_playlist_default lib = update_views lib.views_playlist_default
 let copy_views sec =
   Option.iter (fun (current : dir) ->
     let lib = sec.library in
-    let views =
-      match lib.views_clip with Some x -> x | None -> make_views_for' lib "" in
-    update_views views current.observer.(sec.index);
+    let views = clone_views @@
+      match lib.views_clip with Some x -> x | None -> views_for lib "" in
+    update_views views current.observer.(sec.index).views;
     lib.views_clip <- Some views;
   ) sec.current
 
 let paste_views sec =
   Option.iter (fun (current : dir) ->
     Option.iter (fun clip ->
-      update_views current.observer.(sec.index) clip
+      update_views current.observer.(sec.index).views clip
     ) sec.library.views_clip
   ) sec.current
 
 let default_views sec =
   Option.iter (fun (current : dir) ->
     let lib = sec.library in
-    let views = make_views_for' lib current.path in
-    views.folded <- current.observer.(sec.index).folded;
-    current.observer.(sec.index) <- views;
+    let views = clone_views (views_for lib current.path) in
+    Array.iter (fun obs -> obs.views <- views) current.observer;
     save_dir sec current;
   ) sec.current
 
@@ -1776,7 +1784,7 @@ let template_views sec =
 *)
     else
       set_views_dir_default
-    ) sec.library current.observer.(sec.index);
+    ) sec.library current.observer.(sec.index).views;
     save_dir sec current;
   ) sec.current
 
@@ -1784,7 +1792,7 @@ let inherit_views sec deep =
   Option.iter (fun (current : dir) ->
     Iarray.iter (
       (if deep then Data.iter_dir else (@@)) (fun dir ->
-        touch_views dir.observer.(sec.index);
+        touch_views dir.observer.(sec.index).views;
         save_dir sec dir;
       )
     ) current.children
@@ -1794,10 +1802,11 @@ let propagate_views sec deep =
   Option.iter (fun (current : dir) ->
     Iarray.iter (
       (if deep then Data.iter_dir else Fun.id) (fun dir ->
-        update_views dir.observer.(sec.index) current.observer.(sec.index);
-        let custom = current.observer.(sec.index).custom in
-        if custom <> 0.0 then
-          touch_views dir.observer.(sec.index);
+        update_views
+          dir.observer.(sec.index).views
+          current.observer.(sec.index).views;
+        if current.observer.(sec.index).views.custom <> 0.0 then
+          touch_views dir.observer.(sec.index).views;
         save_dir sec dir;
       )
     ) current.children
@@ -1858,7 +1867,7 @@ let make_root lib path =
     with
     | Some dir ->
       failwith (dirpath ^ " overlaps with " ^ dir.name ^ " (" ^ dir.path ^ ")")
-    | None -> Data.make_dir dirpath (Some "") 0 (make_views_for lib dirpath)
+    | None -> Data.make_dir dirpath (Some "") 0 (make_observers_for lib dirpath)
   )
 
 let insert_roots lib sec_opt paths pos =
@@ -1980,7 +1989,7 @@ let normalize_playlist sec =
     refresh_artists_albums_tracks_sync sec;  (* could be slow... *)
   );
   let dir = Option.get sec.current in
-  match dir.observer.(sec.index).tracks.sorting with
+  match dir.observer.(sec.index).views.tracks.sorting with
   | (`Pos, `Asc)::_ -> `Asc
   | (`Pos, `Desc)::_ ->
     let selection = Table.save_selection sec.tracks in
