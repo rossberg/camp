@@ -251,8 +251,8 @@ struct
       let total_h = h + sy 3 + lh
 
       let key = key KeyBind.quit
-      let button b =
-        Ui.button g.ui "power_but" (p, x, y, w, h) KeyBind.quit b (Some false)
+      let button focus =
+        Ui.button g.ui "power_but" (p, x, y, w, h) KeyBind.quit focus (Some false)
       let label () =
         Ui.label g.ui (p, x, y + h + sy 3, w, lh) `Center "POWER"
       let shadow () = Ui.box g.ui (p, x, y, w + smin 1, h + sy 2) shadow
@@ -432,8 +432,8 @@ struct
         let area = (p, x, y, w, h)
 
         let text b = Ui.color_text g.ui area `Center `Red `Inverted b "MUTE"
-        let button () =
-          Ui.invisible_button g.ui "mute_but" area [] KeyBind.mute true
+        let button focus =
+          Ui.invisible_button g.ui "mute_but" area [] KeyBind.mute focus
         let drag () = Ui.drag g.ui "mute_drag" area (0, 0)
         let button2 = focus_key KeyBind.mute2
       end
@@ -508,8 +508,7 @@ struct
         let mode_waveform = mode 3 "W"
         let mode_oscilloscope = mode 4 "O"
 
-        let button () =
-          Ui.mouse g.ui "vis_but" (p, mx, y, mw, h) `Left
+        let button () = Ui.mouse g.ui "vis_but" (p, mx, y, mw, h) `Left
         let key = key KeyBind.visual
 
         let cw = w - sx 20
@@ -646,7 +645,7 @@ struct
 
         let button i j label key =
           Ui.labeled_button g.ui (idxowner "edit_but" j) (area i j)
-            (button_label_h g) (Ui.inactive_color g.ui) (`Text label) key true
+            (button_label_h g) (Ui.inactive_color g.ui) (`Text label) key
         let shift_button i j key =
           Ui.invisible_button g.ui (idxowner "edit_but" j) (area i j)
             [`Shift] key
@@ -861,7 +860,7 @@ struct
           let subowner = subowner owner "copy_but"
           let button i j label key =
             Ui.labeled_button g.ui (idxowner subowner j) (area i j)
-              (button_label_h g) (Ui.inactive_color g.ui) (`Text label) key true
+              (button_label_h g) (Ui.inactive_color g.ui) (`Text label) key
           let shift_button i j key =
             Ui.invisible_button g.ui (idxowner subowner j) (area i j)
               [`Shift] key
@@ -1101,7 +1100,7 @@ struct
             (`Text label) key true
 
         let ok = button 0 Ui.active_color "OK" KeyBind.ok
-        let ok2 () = Ui.key g.ui KeyBind.ok2 true
+        let ok2 = Ui.key g.ui KeyBind.ok2
         let cancel = button 1 Ui.inactive_color "CANCEL" KeyBind.cancel
       end
     end

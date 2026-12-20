@@ -90,8 +90,8 @@ let focus_filesel st (tab : _ Table.t) =
   (*Library.deselect_all st.library;*)
   focus_table st tab
 
-let foci_table f (tab : _ Table.t) = tab.focus, f tab
-let foci_edit (ed : Edit.t) = ed.focus, fun st -> focus_edit st ed
+let foci_table f (tab : _ Table.t) = false, tab.focus, f tab
+let foci_edit (ed : Edit.t) = true, ed.focus, fun st -> focus_edit st ed
 
 let foci_playlist (pl : Playlist.t) =
   let f = fun _ -> focus_playlist in
@@ -144,17 +144,21 @@ let foci st =
 
 
 let focus_none st =
-  List.for_all (fun (b, _) -> not b) (foci st)
+  List.for_all (fun (_, b, _) -> not b) (foci st)
+
+let focus_noedit st =
+  List.for_all (fun (edit, b, _) -> not (b && edit)) (foci st)
 
 let focus_find_succ foci =
   let rec loop = function
-    | f::f'::_ when fst f -> Some f'
+    | (_, true, _)::f'::_ -> Some f'
     | _::fs -> loop fs
     | [] -> None
   in loop foci
 
 let focus_switch st foci =
-  snd (Option.value (focus_find_succ foci) ~default: (List.hd foci)) st
+  let _, _, f = Option.value (focus_find_succ foci) ~default: (List.hd foci) in
+  f st
 
 let focus_next st = focus_switch st (foci st)
 let focus_prev st = focus_switch st (List.rev (foci st))
@@ -210,6 +214,8 @@ let dumped_before = ref None
 
 let check msg b = if b then [] else [msg]
 
+let snd3 (_, x, _) = x
+
 let ok' st =
   Config.ok st.config @
   Geometry.ok st.geometry @
@@ -218,7 +224,7 @@ let ok' st =
   Library.ok st.library @
   Filesel.ok st.filesel @
   Popup.ok st.popup @
-  check "at most one focus" (List.length (List.filter fst (foci st)) <= 1) @
+  check "at most one focus" (List.length (List.filter snd3 (foci st)) <= 1) @
   check "playlist empty when no current track"
     (st.control.current <> None || st.playlist.table.entries = [||]) @
   check "log set when shown"

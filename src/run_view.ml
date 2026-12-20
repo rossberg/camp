@@ -1902,12 +1902,13 @@ let run_edit_panel (st : state) =
   let module EditUi = WindowUi.Playlist.Edit in
 
   let sec_opt =
+    if not (Geometry.library_shown geo) then None else
     List.find_opt (fun (sec : section) ->
       Option.exists (fun (dir : dir) ->
         dir.view.(sec.index).tracks.shown <> None
       ) sec.current &&
-      sec.tracks.focus || sec.albums.focus || sec.artists.focus ||
-      sec.browser.focus || sec.search.focus
+      ( sec.tracks.focus || sec.albums.focus || sec.artists.focus ||
+        sec.browser.focus || sec.search.focus )
     ) (Array.to_list (Array.sub lib.sections 0 geo.library_split))
   in
   let pl_focus = pl.table.focus in
@@ -1928,7 +1929,7 @@ let run_edit_panel (st : state) =
   let active_if avail = if focus && avail st view then Some false else None in
 
   (* Separator button *)
-  if EditUi.Button.sep (active_if separator_avail) then
+  if EditUi.Button.sep focus (active_if separator_avail) then
   (
     (* Click on Separator button: insert separator *)
     let pos = Option.value View.(first_selected it) ~default: View.(length it) in
@@ -1936,20 +1937,20 @@ let run_edit_panel (st : state) =
   );
 
   (* Edit buttons *)
-  if EditUi.Button.del (active_if remove_avail)
+  if EditUi.Button.del focus (active_if remove_avail)
   || EditUi.Key.del_alt (remove_avail st view) then
   (
     (* Click on Delete button: remove selected tracks from playlist *)
     remove st view
   );
 
-  if EditUi.Button.crop (active_if crop_avail) then
+  if EditUi.Button.crop focus (active_if crop_avail) then
   (
     (* Click on Crop button: remove unselected tracks from playlist *)
     crop st view
   );
 
-  if EditUi.Button.wipe (active_if (wipe_avail true)) then
+  if EditUi.Button.wipe focus (active_if (wipe_avail true)) then
   (
     (* Click on Wipe button: remove invalid tracks *)
     let all, _, _ = subject_absent_tracks view in
@@ -1963,7 +1964,7 @@ let run_edit_panel (st : state) =
     dedupe all st view
   );
 
-  if EditUi.Button.undo (active_if undo_avail) then
+  if EditUi.Button.undo focus (active_if undo_avail) then
   (
     (* Click on Undo button: pop undo *)
     undo st view
@@ -2007,14 +2008,14 @@ let run_edit_panel (st : state) =
 
 (*
   (* Tag button *)
-  if EditUi.Button.tag (active_if tag_avail) then
+  if EditUi.Button.tag focus (active_if tag_avail) then
   (
     (* Click on Tag button: execute tagging program *)
     let _, _, get_tracks = subject_tracks view in
     tag st (get_tracks ()) false;
   );
 
-  if EditUi.Button.tag_add (focus && tag_avail st view) then
+  if EditUi.Button.tag_add focus (focus && tag_avail st view) then
   (
     (* Shift-click on Tag button: execute tagging program, additively *)
     let _, _, get_tracks = subject_tracks view in
@@ -2023,14 +2024,14 @@ let run_edit_panel (st : state) =
 *)
 
   (* Load button *)
-  if EditUi.Button.load (active_if load_avail) then
+  if EditUi.Button.load focus (active_if load_avail) then
   (
     (* Click on Load button: load playlist *)
     load st view
   );
 
   (* Save Playlist button *)
-  if EditUi.Button.save (active_if save_avail)
+  if EditUi.Button.save focus (active_if save_avail)
   && Api.Key.are_modifiers_down [] then
   (
     (* Click on Save button: save playlist *)
@@ -2048,25 +2049,27 @@ let run_edit_panel (st : state) =
   let (module SectionUi) = WindowUi.Library.sections.(geo.library_split - 1) in
   if SectionUi.Copy.shown then
   (
+    let focus_copy = State.focus_noedit st in
+
     (* Append Library button *)
-    if SectionUi.Copy.Button.append_lib (active_if inherit_avail) then
+    if SectionUi.Copy.Button.append_lib focus_copy (active_if inherit_avail) then
     (
       (* (Double) Click on Inherit button: copy tracks from playlist *)
       inherit_ st view (Api.Mouse.is_double_click `Left)
     )
-    else if SectionUi.Copy.Button.replace_lib (inherit_avail st view) then
+    else if SectionUi.Copy.Button.replace_lib (focus_copy && inherit_avail st view) then
     (
       (* Click on secondary Inherit button: replace tracks from playlist *)
       inherit_ st view true
     );
 
     (* Append Playlist button *)
-    if SectionUi.Copy.Button.append_pl (active_if queue_avail) then
+    if SectionUi.Copy.Button.append_pl focus_copy (active_if queue_avail) then
     (
       (* (Double) Click on Queue button: copy tracks to playlist *)
       queue st view (Api.Mouse.is_double_click `Left)
     )
-    else if SectionUi.Copy.Button.replace_pl (queue_avail st view) then
+    else if SectionUi.Copy.Button.replace_pl (focus_copy && queue_avail st view) then
     (
       (* Click on secondary Queue button: replace tracks in playlist *)
       queue st view true

@@ -189,11 +189,7 @@ let run (st : state) =
   let length = Control.length ctl in
   let elapsed = Control.elapsed ctl in
   let remaining = length -. elapsed in
-  let focus =
-    pl.table.focus ||
-    not Geometry.(extension_shown_w geo || extension_shown_h geo) ||
-    State.focus_none st
-  in
+  let focus = not modal && (pl.table.focus || State.focus_none st) in
 
   (* Time *)
   ControlUi.Info.box ();
@@ -285,7 +281,7 @@ let run (st : state) =
     Control.mute st.control (not st.control.mute);
     Popup.volume_change st.popup (Unix.gettimeofday ());
   in
-  if ControlUi.Info.Mute.(button () || button2 focus) then
+  if ControlUi.Info.Mute.(button focus || button2 focus) then
   (
     (* Click on mute label: toggle muting *)
     toggle_mute st;
