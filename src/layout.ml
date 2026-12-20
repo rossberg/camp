@@ -831,7 +831,7 @@ struct
       (* Message Pane *)
       module Message =
       struct
-        let shown = (X.i = g.library_split - 1)
+        let shown = (X.i = g.library_split - 1) && library_shown g
         let x = section_x g X.i + g.browser_width
         let y = section_y g X.i + section_h g X.i - bottom
         let w = extension_w g - g.browser_width - margin
