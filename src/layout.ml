@@ -1148,10 +1148,10 @@ struct
       let label () =
         Ui.label g.ui (p, 0, footer + (line - lh + sy 1)/2, lw, lh) `Left "FILE"
       let button () =
-        Ui.mouse g.ui "file_but" (p, margin, footer, lw, line) `Left
+        Ui.mouse g.ui "file_but" (p, 0, footer, lw - sx 3, line) `Left
       let edit =
         Ui.rich_edit_text g.ui "file_edit"
-          (p, lw, footer, -div, line) rich_edit_text_style true
+          (p, lw, footer, -1, line) rich_edit_text_style true
     end
 
     (* Buttons *)
