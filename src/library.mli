@@ -27,7 +27,8 @@ type views =
   tracks : tracks_view;
 }
 
-type dir = views array Data.dir
+type observer = views array
+type dir = observer Data.dir
 type scan
 type cover
 
