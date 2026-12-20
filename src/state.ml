@@ -90,8 +90,8 @@ let focus_filesel st (tab : _ Table.t) =
   (*Library.deselect_all st.library;*)
   focus_table st tab
 
-let foci_table f (tab : _ Table.t) = false, tab.focus, f tab
-let foci_edit (ed : Edit.t) = true, ed.focus, fun st -> focus_edit st ed
+let foci_table f (tab : _ Table.t) = `Table, tab.focus, f tab
+let foci_edit (ed : Edit.t) = `Edit, ed.focus, fun st -> focus_edit st ed
 
 let foci_playlist (pl : Playlist.t) =
   let f = fun _ -> focus_playlist in
@@ -147,7 +147,7 @@ let focus_none st =
   List.for_all (fun (_, b, _) -> not b) (foci st)
 
 let focus_noedit st =
-  List.for_all (fun (edit, b, _) -> not (b && edit)) (foci st)
+  List.for_all (fun (kind, b, _) -> not (b && kind = `Edit)) (foci st)
 
 let focus_find_succ foci =
   let rec loop = function
