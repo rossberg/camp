@@ -1053,10 +1053,10 @@ struct
 
     module Log =
     struct
-      let p' =
+      let p_bot =
         let (module SectionUi : Section) = sections.(g.library_split - 1)
         in SectionUi.p
-      let bottom =
+      let bottom =  (* 0 for all but last section *)
         let (module SectionUi : Section) =
           sections.(Option.value g.log_shown ~default: 0)
         in SectionUi.Browser.bottom
@@ -1066,7 +1066,7 @@ struct
       let w = libw
       let h =
         (* Make sure bottom view is treated as bottom-aligned *)
-        if g.log_shown <> Some (g.library_split - 1) then log_h g else -bottom
+        if g.log_shown <> Some (g.library_split - 1) then log_h g else -1
       let p = Ui.pane g.ui "log" (x, y, w, h)
 
       let area = (p, 0, margin, -1, -bottom)
@@ -1085,7 +1085,7 @@ struct
         let by = -bh
         let button i color label key =
           Ui.labeled_button g.ui (idxowner "log_but" i)
-            (p', bx i, by, bw, bh) (button_label_h g) (color g.ui)
+            (p_bot, bx i, by, bw, bh) (button_label_h g) (color g.ui)
             (`Text label) key true
 
         let ok = button 0 Ui.active_color "OK" KeyBind.ok
