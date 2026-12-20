@@ -1249,12 +1249,12 @@ struct
       Ui.trans_text g.ui (p, 0, -i * text', -1, text') align c `Regular true
     let line1 = line 2
     let line2 = line 1
-    let time = Ui.time g.ui (p, 0, 0, -1, text') `Right
+    let time = Ui.time g.ui (p, 0, 0, -1, text') `Left
 
     module Volume =
     struct
-      let x, y = 3 * sx 4, 0
       let w, h = Control.Info.Volume.(3 * w, 3 * h)
+      let x, y = -w, 0
       let bar = Ui.volume_bar g.ui "vol_bar" (p, x, y, w, h) (smin 3)
     end
 
