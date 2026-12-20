@@ -218,6 +218,11 @@ let run (st : state) =
 
   (* Visual *)
   let old_visual = ctl.visual in
+  ControlUi.Info.Visual.mode_cover (old_visual = `Cover);
+  ControlUi.Info.Visual.mode_turntable (old_visual = `Turntable);
+  ControlUi.Info.Visual.mode_spectrum (old_visual = `Spectrum);
+  ControlUi.Info.Visual.mode_waveform (old_visual = `Waveform);
+  ControlUi.Info.Visual.mode_oscilloscope (old_visual = `Oscilloscope);
   if ControlUi.Info.Visual.button () then
     Control.cycle_visual ctl;
   if ControlUi.Info.Visual.key () then

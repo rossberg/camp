@@ -6,6 +6,7 @@ and forth. Also, context menus now have configurable links for direct web search
 
 Control:
 - [new] Labelling to distinguish Repeat/Loop mode indicators
+- [new] Clickable indicator for showing and cycling current visualisation
 - [fix] Interference between navigation keys and File Selector input field
 
 Playlist:

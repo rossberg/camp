@@ -490,14 +490,26 @@ struct
       (* Visuals *)
       module Visual =
       struct
-        let x = Time.x + Time.w + sx 12
+        let mx = Time.x + Time.w + sx 12
+        let mw = sx 20
+        let x = mx + mw
         let y = y + margin'
         let w = Volume.x - sx 16
         let h = Prop.y - margin'
         let area = (p, x, y, w, h)
 
+        let mode i s b =
+          Ui.color_text g.ui (p, mx, y + i*lh, mw, lh) `Center
+            (Ui.text_color g.ui) `Regular b s
+
+        let mode_cover = mode 0 "C"
+        let mode_turntable = mode 1 "T"
+        let mode_spectrum = mode 2 "S"
+        let mode_waveform = mode 3 "W"
+        let mode_oscilloscope = mode 4 "O"
+
         let button () =
-          Ui.mouse g.ui "vis_but" (p, x - sx 20, y, sx 20, h) `Left
+          Ui.mouse g.ui "vis_but" (p, mx, y, mw, h) `Left
         let key = key KeyBind.visual
 
         let cw = w - sx 20
