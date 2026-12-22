@@ -8,6 +8,7 @@ type t =
   mutable columns : Ui.column iarray;
   mutable heading : Ui.heading option;
   mutable info : string;
+  mutable ok : bool;
   mutable cancel : bool;
   mutable completed : bool;
   mutable sortable : bool;

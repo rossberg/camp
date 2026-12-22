@@ -8,6 +8,7 @@ type t =
   mutable columns : Ui.column iarray;
   mutable heading : Ui.heading option;
   mutable info : string;
+  mutable ok : bool;
   mutable cancel : bool;
   mutable completed : bool;
   mutable sortable : bool;
@@ -26,6 +27,7 @@ let make heading columns on_completion on_click on_drop on_menu =
     columns;
     heading;
     info = "";
+    ok = false;
     cancel = false;
     completed = false;
     sortable = false;

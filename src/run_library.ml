@@ -1624,7 +1624,7 @@ let run_log_buttons (st : state) =
   let (module WindowUi) = Option.get st.layout in
   let module LogUi = WindowUi.Library.Log in
 
-  let ok = log.completed in
+  let ok = log.ok in
   let ok1 = LogUi.Button.ok (if ok then Some true else None) in
   let ok2 = LogUi.Button.ok (if ok then Some true else None) in
   let ok' = ok1 || ok2 in

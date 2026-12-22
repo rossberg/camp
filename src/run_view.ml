@@ -752,6 +752,7 @@ type ('dir, 'pl, 'item) pl_ops =
 type ('pl, 'item) log_extend_ops =
 {
   extend_info : string -> unit;
+  extend_ok : bool -> unit;
   extend_modifications : 'pl -> unit;
   extend_log : Api.color -> int -> path -> path -> path list -> unit;
 }
@@ -759,6 +760,7 @@ type ('pl, 'item) log_extend_ops =
 type ('pl, 'item) log_update_ops =
 {
   update_info : string -> unit;
+  update_ok : bool -> unit;
   update_modifications : 'item -> unit;
   update_log :
     Api.color -> path -> path list -> Api.color -> path list -> unit;
@@ -882,6 +884,7 @@ let modify ops (st : state) sec_opt dir on_start on_pl on_click on_drop menu =
       let dir', items, items' = Map.find pl !modifications in
       let logops =
         { update_info = (fun s -> log.info <- s);
+          update_ok = (fun b -> log.ok <- b);
           update_modifications = update_modifications pl pos;
           update_log = update_log log i pl pos (item_path log i);
         }
@@ -1017,6 +1020,7 @@ let modify ops (st : state) sec_opt dir on_start on_pl on_click on_drop menu =
             let items = ops.load dir in
             let logops =
               { extend_info = (fun s -> info := s; spin ());
+                extend_ok = (fun b -> log.ok <- b);
                 extend_modifications = extend_modifications pl dir items;
                 extend_log = extend_log log pl;
               }
@@ -1028,7 +1032,7 @@ let modify ops (st : state) sec_opt dir on_start on_pl on_click on_drop menu =
       log.info <- !info;
 
       ready := true;
-      if !modifications = Map.empty then
+      if !modifications = Map.empty || not log.ok then
       (
         log.info <- "No playlist repairs applicable";
         Library.error st.library (Some log_sec) "";
@@ -1083,7 +1087,11 @@ let modify_simple f ops (st : state) sec dir =
           )
         ) items
       in
-      if !count <> old_count then logops.extend_modifications items'
+      if !count <> old_count then
+      (
+        logops.extend_modifications items';
+        logops.extend_ok true;
+      )
     )
     (fun _ _ _ _ _ _ _ _ _ -> ())  (* on_click *)
     (fun _ _ _ _ _ _ _ _ _ -> None)  (* on_drop *)
@@ -1110,6 +1118,7 @@ let modify_repair ops (st : state) sec dir =
   let unpick logops _map _base_path item c item_path' =
     assert (c = success_color);
     decr success; incr fuzzy;
+    if !success = 0 then logops.update_ok false;
     logops.update_info (info ());
     logops.update_log fuzzy_color "(skipping)" [] fuzzy_color [item_path'];
     logops.update_modifications item;  (* map to itself *)
@@ -1119,6 +1128,7 @@ let modify_repair ops (st : state) sec dir =
     (
       incr success; decr (if c = fuzzy_color then fuzzy else fail);
       logops.update_info (info ());
+      logops.update_ok true;
     );
     logops.update_log success_color item_path' [item_path'] fuzzy_color
       (if ops.item_path item = item_path then [] else [item_path]);
@@ -1178,12 +1188,13 @@ let modify_repair ops (st : state) sec dir =
           (
             change := true;
             logops.extend_info (info ());
-            logops.extend_log (color st.geometry.ui) i path path' paths'
+            logops.extend_log (color st.geometry.ui) i path path' paths';
           );
           item'
         ) items
       in
-      if !change then logops.extend_modifications items'
+      if !change then logops.extend_modifications items';
+      if !success <> 0 then logops.extend_ok true;
     )
     (fun logops map path _pos item sub c item_path item_path' ->  (* on_click *)
       let base_path = File.dir path in
