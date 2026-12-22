@@ -1297,7 +1297,8 @@ let modify_view modify editable (st : state) (module View : View) all =
     exists2_items = Array.exists2;
     item_path = (fun (track : Data.track) -> track.path);
     set_item_path = (fun (track : Data.track) path -> {track with path});
-    set_item = (fun (track : Data.track) track' -> {track' with pos = track.pos});
+    set_item = (fun (track : Data.track) track' ->
+      {track' with pos = track.pos; playlist = track.playlist});
     final = (fun b ->
       if b && not lib_shown then Run_control.toggle_library st;
       View.focus st;
