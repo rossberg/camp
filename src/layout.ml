@@ -328,7 +328,7 @@ struct
     struct
       let w = sx 25
       let h = sy 12
-      let y = Nav.y + iw + lh + (Nav.h - iw - h - 2*lh) / 2
+      let y = Nav.y + iw + lh + (Nav.h - iw - h - 2*lh)
 
       module Make (X : sig val i : int val label : string val key : KeyBind.t end) =
       struct
