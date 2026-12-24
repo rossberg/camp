@@ -1,8 +1,8 @@
-=== 0.9.9 (WIP) ===
+=== 0.9.9 (2026-12-24) ===
 
 This update comes with a more powerful and interactive playlist repair facility
-and the ability to split the Library pane into two instances for easier back
-and forth. Also, context menus now have configurable links for direct web searches for a song.
+and the ability to split the Library pane into two instances for easier drag &
+drop. Also, context menus now have configurable links for direct web searches for a song.
 
 Control:
 - [new] Labelling to distinguish Repeat/Loop mode indicators

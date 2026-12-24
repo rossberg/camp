@@ -12,8 +12,7 @@ jobs:
         os:
           - windows-latest
           - macos-latest
-          # Something is currently broken about Raylib's X dependencies
-          #- ubuntu-latest
+          - ubuntu-latest
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout repo

@@ -1,5 +1,5 @@
 let name = "Camp"
-let version = "0.9.9--"
+let version = "0.9.9"
 
 let debug_state = ref false
 let debug_storage = ref false
