@@ -373,8 +373,8 @@ struct
           x y w h current x' y' w' h' current';
         if inner <> inner' then
         (
-          let min_x, min_y, max_w, max_h = outer in
-          let min_x', min_y', max_w', max_h' = outer' in
+          let min_x, min_y, max_w, max_h = inner in
+          let min_x', min_y', max_w', max_h' = inner' in
           Printf.eprintf "[api.screen change inner] %d,%d,%d,%d -> %d,%d,%d,%d\n%!"
             min_x min_y max_w max_h min_x' min_y' max_w' max_h'
         );
@@ -1173,12 +1173,10 @@ struct
   let _ = Window.post_move :=
     (fun (win_pos, mouse_pos) ->
       let win_pos', mouse_pos' = Glfw.(get_window_pos (), get_cursor_pos ()) in
-      match win_pos' <> win_pos, mouse_pos' <> mouse_pos with
-      | true, false ->
+      (* If the window moves but there was no mouse event,
+       * then the mouse needs correcting. *)
+      if win_pos' <> win_pos && mouse_pos' = mouse_pos then
         current_pos := sub !current_pos (sub win_pos' win_pos)
-      | false, true ->
-        Window.(current_pos := add !current_pos (sub mouse_pos' mouse_pos))
-      | _, _ -> ()
     )
 
   let _ = after_frame_finish :=
