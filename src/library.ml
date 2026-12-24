@@ -2247,6 +2247,8 @@ let path_distance path1 path2 =
   in dist (File.explode path1) (File.explode path2)
 *)
 
+let norm_name path = Unicode.casefold_utf_8 (File.name path)
+
 let repair_path (map : repair_map) base_path path =
   let path' = M3u.absolute_path base_path path in
   if M3u.is_separator path
@@ -2274,15 +2276,16 @@ let repair_path (map : repair_map) base_path path =
   in
   if tracks = [] then `Missing else
   (* Sort by edit distance *)
-  let name' = File.name path' in
+  let name' = norm_name path' in
   let score (track : track) =
-    String.edit_distance name' (File.name track.path)
+    String.edit_distance name' (norm_name track.path)
   in
   let tracks' = List.map (fun track -> score track, track) tracks in
   let tracks'' = List.sort compare tracks' in
   let best = List.hd tracks'' in
   if fst best <= 4
-  && (List.tl tracks'' = [] || fst (List.nth tracks'' 1) >= 10) then
+  && (List.tl tracks'' = [] || fst best = 0 || fst (List.nth tracks'' 1) >= 10)
+  then
     `Replace (snd best)
   else
     `Ambiguous (List.map snd tracks'')
