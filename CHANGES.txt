@@ -17,6 +17,7 @@ Library:
 - [new] Library can be split into multiple browsing views
 - [new] Context menus include web searches on relevant sites
 - [chg] Search also finds absent tracks when file name has artist/title scheme
+- [fix] Non-responsive after cover popup, introduced in 0.9.8
 - [fix] Crash when currently selected directory is gone after browser refresh
 - [fix] Don't fail filtering or sorting on invalid UTF-8
 - [fix] Snap-back when moving view divider towards the right or bottom edge
@@ -26,6 +27,7 @@ Visualisations:
 
 UI:
 - [chg] Visual separators between panes
+- [fix] Window shifted when resizing on bottom/right, introduced in 0.9.8
 - [fix] Window warp when resizing during cross-screen move, introduced in 0.9.8
 
 

@@ -1190,17 +1190,20 @@ let run_view (st : state) (sec : section)
   if busy then
     spinner (Run_view.spin st);
 
-  if geo.popup_shown <> None && Api.Mouse.is_down `Left && mode = `Table
-  && Api.Window.is_fullscreen win then
+  if geo.popup_shown <> None && Api.Mouse.is_down `Left && mode = `Table then
   (
     (*
-    match
-      if mode = `Grid
-      then grid_mouse grid_w tab
-      else mouse cols tab
-    with
+    let mouse =
+      Ui.except_modal geo.ui "lib.view/drag-mouse" (fun () ->
+        if mode = `Grid
+        then grid_mouse grid_w tab
+        else mouse cols tab
+      )
+    in
     *)
-    match st.popup.kind, mouse cols tab with
+    let mouse =
+      Ui.except_modal geo.ui "lib.view/drag-mouse" (fun () -> mouse cols tab) in
+    match st.popup.kind, mouse with
     | Some (`Zoom z), Some (Some i, _) when z <> Current ->
       (* Drag with active zoom popup: update cover *)
       Option.iter (fun z' ->
