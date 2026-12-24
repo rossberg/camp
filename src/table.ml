@@ -174,8 +174,6 @@ let selected tab =
   )
 
 let select_all tab =
-if length tab = 2983 then
-Printf.eprintf "[select_all %d]\n%!" (length tab);
   if num_selected tab < length tab then
   (
     dirty tab;
@@ -187,8 +185,6 @@ Printf.eprintf "[select_all %d]\n%!" (length tab);
   )
 
 let deselect_all tab =
-if length tab = 2983 then
-Printf.eprintf "[deselect_all %d/%d]\n%!" (num_selected tab) (length tab);
   if has_selection tab then
   (
     dirty tab;
@@ -215,8 +211,6 @@ let select_invert tab =
   )
 
 let select tab i0 j0 =
-if length tab = 2983 then
-Printf.eprintf "[select %d-%d/%d/%d]\n%!" i0 j0 (num_selected tab) (length tab);
   dirty tab;
   let i, j = min i0 j0, max i0 j0 in
   for k = i to j do
@@ -225,8 +219,6 @@ Printf.eprintf "[select %d-%d/%d/%d]\n%!" i0 j0 (num_selected tab) (length tab);
   tab.sel_range <- Some (i0, j0)
 
 let deselect tab i0 j0 =
-if length tab = 2983 then
-Printf.eprintf "[deselect %d-%d/%d/%d]\n%!" i0 j0 (num_selected tab) (length tab);
   dirty tab;
   let i, j = min i0 j0, max i0 j0 in
   for k = i to j do

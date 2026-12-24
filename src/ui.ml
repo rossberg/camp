@@ -1902,7 +1902,8 @@ type rich_table_style =
     scroll_h : int;
     scroll_l : int;
     refl_r : int;
-    has_heading : bool
+    has_heading : bool;
+    can_jump : bool;
   }
 
 type table_action =
@@ -2310,7 +2311,7 @@ let rich_table ui owner area (sty : rich_table_style) cols header_opt
           )
           else `None
         )
-        else
+        else if sty.can_jump then
         (
           let ch = Key.char () in
           if ch >= Uchar.of_int 32 then
@@ -2340,6 +2341,7 @@ let rich_table ui owner area (sty : rich_table_style) cols header_opt
           )
           else `None
         )
+        else `None
       )
     in
 
@@ -2518,7 +2520,8 @@ type grid_table_style =
     scroll_w : int;
     scroll_l : int;
     refl_r : int;
-    has_heading : bool
+    has_heading : bool;
+    can_jump : bool;
   }
 
 type grid_table_action = rich_table_action
@@ -3460,6 +3463,7 @@ let menu ui x y sty hscroll vscroll items =
       scroll_l = sty.scroll_l;
       refl_r = sty.refl_r;
       has_heading = false;
+      can_jump = false;
     }
   in
 

@@ -185,7 +185,8 @@ type rich_table_style =
     scroll_h : int;
     scroll_l : int;
     refl_r : int;
-    has_heading : bool
+    has_heading : bool;
+    can_jump : bool;
   }
 
 type table_action =
@@ -265,7 +266,8 @@ type grid_table_style =
     scroll_w : int;
     scroll_l : int;
     refl_r : int;
-    has_heading : bool
+    has_heading : bool;
+    can_jump : bool;
   }
 
 type grid_table_action = rich_table_action

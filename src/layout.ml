@@ -111,6 +111,8 @@ struct
   let albums = na
   let tracks = na
 
+  let pick = plain ' '
+
   let fold_dir = plain ' '
   let name_dir = ([], `Return)
   let name_dir2 = ([], `Enter)
@@ -140,7 +142,7 @@ struct
       pad_h = pad_h g;
     }
 
-  let rich_table_style sh has_heading : Ui.rich_table_style =
+  let rich_table_style sh has_heading can_jump : Ui.rich_table_style =
     { gutter_w = gutter_w g;
       text_h = text_h g;
       pad_h = pad_h g;
@@ -148,10 +150,11 @@ struct
       scroll_h = sh * scrollbar_w g;
       scroll_l = scrollbar_l g;
       refl_r = g.reflection;
-      has_heading
+      has_heading;
+      can_jump;
     }
 
-  let grid_table_style has_heading : Ui.grid_table_style =
+  let grid_table_style has_heading can_jump : Ui.grid_table_style =
     { gutter_w = gutter_w g;
       img_h = g.grid;
       img_limits = min_grid_size, max_grid_size;
@@ -160,7 +163,8 @@ struct
       scroll_w = scrollbar_w g;
       scroll_l = scrollbar_l g;
       refl_r = g.reflection;
-      has_heading
+      has_heading;
+      can_jump;
     }
 
   let menu_style : Ui.menu_style =
@@ -609,7 +613,7 @@ struct
 
     let p = Ui.pane g.ui "pl" (playlist_x g, playlist_y g, playlist_w g, -1)
 
-    let style = rich_table_style 0 g.playlist_headers
+    let style = rich_table_style 0 g.playlist_headers false
     let area = (p, margin, margin, -margin, -bottom)
 
     let table args = Ui.rich_table g.ui "pl" area style args
@@ -896,7 +900,7 @@ struct
         let y = Search.y + (if Search.shown then line + margin else 0)
         let h = - max 1 bottom
 
-        let style = rich_table_style 0 false
+        let style = rich_table_style 0 false true
         let area = (p, margin, y, -div, h)
 
         let table args = Ui.browser g.ui (subowner owner "br") area style args
@@ -933,8 +937,8 @@ struct
         let sech = g.section_heights.(X.i)
         let bottom = Browser.bottom
 
-        let style = rich_table_style 1 true
-        let grid_style = grid_table_style true
+        let style = rich_table_style 1 true true
+        let grid_style = grid_table_style true true
 
         let make_mouse area =
           let mouse = Ui.rich_table_mouse g.ui area style in
@@ -1081,7 +1085,7 @@ struct
       let p = Ui.pane g.ui "log" (x, y, w, h)
 
       let area = (p, 0, margin, -1, -bottom)
-      let style = rich_table_style 1 true
+      let style = rich_table_style 1 true false
       let table args = Ui.rich_table g.ui "log_tbl" area style args
       let mouse args = Ui.rich_table_mouse g.ui area style args
       let drag args = Ui.rich_table_drag g.ui area style args
@@ -1102,6 +1106,7 @@ struct
         let ok = button 0 Ui.active_color "OK" KeyBind.ok
         let ok2 = Ui.key g.ui KeyBind.ok2
         let cancel = button 1 Ui.inactive_color "CANCEL" KeyBind.cancel
+        let pick = Ui.key g.ui KeyBind.pick
       end
     end
   end
@@ -1117,7 +1122,7 @@ struct
       let p = Ui.pane g.ui "dirs"
         (filesel_x g, filesel_y g, g.directories_width, -1)
 
-      let style = rich_table_style 1 false
+      let style = rich_table_style 1 false true
       let area = (p, margin, margin, -div, -bottom)
       let table args = Ui.browser g.ui "dir_tbl" area style args
       let mouse args = Ui.rich_table_mouse g.ui area style args
@@ -1132,7 +1137,7 @@ struct
       let h = -1
       let p = Ui.pane g.ui "files" (x, y, w, h)
 
-      let style = rich_table_style 1 true
+      let style = rich_table_style 1 true true
       let area = (p, 0, margin, -1, -bottom)
       let table args = Ui.rich_table g.ui "file_tbl" area style args
       let mouse args = Ui.rich_table_mouse g.ui area style args

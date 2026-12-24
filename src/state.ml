@@ -124,7 +124,11 @@ let foci_section st (sec : Library.section) =
 
 let foci_library st (lib : Library.t) split =
   let secs = Array.sub lib.sections 0 (split - Bool.to_int (lib.log <> None)) in
-  List.concat_map (foci_section st) (Array.to_list secs)
+  List.concat_map (foci_section st) (Array.to_list secs) @
+  List.map (fun (log : Log.t) ->
+    let f tab st = focus_library st tab in
+    foci_table f log.table
+  ) (Option.to_list lib.log)
 
 let foci_filesel (fs : Filesel.t) =
   let f tab st = focus_filesel st tab in

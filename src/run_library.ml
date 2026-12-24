@@ -1428,28 +1428,34 @@ let run_views (st : state) (sec : section) =
 
 let run_log (st : state) =
   let lib = st.library in
-  let geo = st.geometry in
   let log = Option.get lib.log in
 
   let (module WindowUi) = Option.get st.layout in
   let module LogUi = WindowUi.Library.Log in
 
-  if geo.popup_shown = None then Table.deselect_all log.table;
-
+  let selected = log.table.selected in
   let pp_row i = log.table.entries.(i) in
   (match LogUi.table log.columns log.heading log.table pp_row with
   | `None | `Scroll | `Move _ | `Drag _ | `Drop | `Abort
   | `Reorder _ | `HeadMenu _ ->
     ()
 
-  | `Click (Some i, _)  ->
-    (* Click: ignore selection and handle click *)
+  | `Select ->
+    (* New selection: override *)
+    if Table.num_selected log.table > 1 then
+      Table.reset_selected log.table selected;
+
+  | `Click (Some i, _)  when Api.Mouse.is_pressed `Left ->
+    (* Click: tweak selection to singleton and handle click *)
+    State.focus_library st log.table;
     Table.deselect_all log.table;
+    Table.select log.table i i;
     log.on_click log i;
 
-  | `Select | `Click _ ->
-    (* New selection: ignore *)
-    Table.deselect_all log.table;
+  | `Click _ ->
+    (* New selection: override *)
+    State.focus_library st log.table;
+    Table.reset_selected log.table selected;
 
   | `Sort i ->
     (* Click on column header: reorder log accordingly *)
@@ -1474,9 +1480,21 @@ let run_log (st : state) =
       Iarray.mapi (fun i (_, align) -> ws.$(i), align) log.columns;
 
   | `Menu loc ->
-    (* Right-click: run menu handler; ignore possible selection change *)
-    Table.deselect_all log.table;
+    (* Right-click: run menu handler; override possible selection change *)
+    State.focus_library st log.table;
+    if Table.num_selected log.table > 1 then
+      Table.reset_selected log.table selected;  (* override *)
     log.on_menu log loc;
+  );
+
+  if LogUi.Button.pick log.completed && Table.length log.table > 0 then
+  (
+    if Table.num_selected log.table = 0 then
+    (
+      Table.select log.table 0 0;
+      Table.adjust_vscroll log.table 0 1 4;  (* page doesn't matter for 0 *)
+    );
+    log.on_click log (Option.get (Table.first_selected log.table));
   );
 
   Run_view.external_drop_on_log st log

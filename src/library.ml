@@ -1270,7 +1270,8 @@ let defocus_section sec =
   Edit.defocus sec.search
 
 let defocus lib =
-  Array.iter defocus_section lib.sections
+  Array.iter defocus_section lib.sections;
+  Option.iter (fun (log : Log.t) -> Table.defocus log.table) lib.log
 
 let focus_browser sec =
   defocus sec.library;

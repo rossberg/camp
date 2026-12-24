@@ -841,6 +841,8 @@ let modify ops (st : state) sec_opt dir on_start on_pl on_click on_drop menu =
     let update_log log i pl pos p c1 p' remove_subs c2 add_subs =
       assert (not (is_sub_entry log i));
       Log.update log i (super_entry c1 pl pos p p');
+      Table.deselect_all log.table;
+      Table.select log.table i i;
       List.iter (fun p' ->
         Option.iter (fun j -> Log.remove log j 1) (find_sub_entry log i p')
       ) remove_subs;
@@ -899,7 +901,7 @@ let modify ops (st : state) sec_opt dir on_start on_pl on_click on_drop menu =
 
     let log = Log.make (Some heading) columns (close true)
       (fun log j ->  (* on_click *)
-        if Api.Mouse.is_pressed `Left then
+        if not (Api.Mouse.is_released `Left) then
           ignore (handle log on_click j)
       )
       (fun log j ->  (* on_drop *)
@@ -908,6 +910,7 @@ let modify ops (st : state) sec_opt dir on_start on_pl on_click on_drop menu =
       (fun log (j_opt, _) ->  (* on_menu *)
         Option.iter (fun j ->
           handle log menu j |> Option.iter (fun ((pl, i), menu) ->
+            Table.deselect_all log.table;
             Table.select log.table j j;
             let lib = st.library in
             let text1 = Log.text log i from_col in
@@ -916,9 +919,7 @@ let modify ops (st : state) sec_opt dir on_start on_pl on_click on_drop menu =
             let c = Ui.text_color st.geometry.ui in
             Run_popup.command_menu st (Iarray.concat
             [
-              Iarray.map (fun (entry, f) ->
-                entry, fun () -> Table.deselect_all log.table; f ()
-              ) menu;
+              menu;
               if menu = [||] then [||] else
               [|
                 `Separator, ignore;
@@ -927,7 +928,6 @@ let modify ops (st : state) sec_opt dir on_start on_pl on_click on_drop menu =
               [|
                 `Entry (c, "Show Playlist", Layout.KeyBind.na, true),
                 (fun () ->
-                  Table.deselect_all log.table;
                   let dir_opt = Library.find_dir lib pl in
                   Option.iter (fun dir ->
                     let sec = Option.value sec_opt ~default: lib.sections.(0) in
@@ -955,7 +955,6 @@ let modify ops (st : state) sec_opt dir on_start on_pl on_click on_drop menu =
                   Library.set_search sec
                     (String.concat " " (List.map Query.quote search));
 (*
-                  Table.deselect_all log.table;
                   let sec = Option.value sec_opt ~default: lib.sections.(0) in
                   Option.iter (Library.select_dir sec)
                     (Library.find_entry_dir sec dir);
@@ -982,6 +981,7 @@ let modify ops (st : state) sec_opt dir on_start on_pl on_click on_drop menu =
         ~default: st.library.sections.(st.geometry.library_split - 1)
     in
     st.geometry.log_shown <- Some log_sec.index;
+    State.focus_library st log.table;
     Library.start_log st.library log;
     if sec_opt = None then
     (
