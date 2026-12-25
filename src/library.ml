@@ -806,8 +806,13 @@ let rec load_dir lib (dir : dir) =
   );
   if is_viewlist dir then
   (
-    dir.search <- File.load `Bin dir.path;
-    Array.iter (fun sec -> set_search' sec dir.search) lib.sections;
+    let time = File.time dir.path in
+    if time > dir.time then
+    (
+      dir.time <- time;
+      dir.search <- File.load `Bin dir.path;
+      Array.iter (fun sec -> set_search' sec dir.search) lib.sections;
+    )
   )
 
 let delete_dir _lib dir =
@@ -1033,18 +1038,24 @@ let rescan_dir_tracks' lib sec_opt mode (dir : dir) =
     Storage.log_exn "file" exn ("scanning tracks in directory " ^ dir.path);
     true
 
-let rescan_playlist' lib _sec_opt _mode (dir : dir) =
-  if !App.debug_scan then
-    Printf.eprintf "[scan_playlist start] %s\n%!" dir.path;
+let rescan_playlist' lib _sec_opt mode (dir : dir) =
   try
-    let items = Iarray.of_list (M3u.load M3u.Native dir.path) in
-    dir.tracks <-
-      Iarray.mapi (fun pos item ->
-        {(find_item lib item) with pos; playlist = dir.path}
-      ) items;
-    if !App.debug_scan then
-      Printf.eprintf "[scan_playlist done] %s\n%!" dir.path;
-    true
+    let time = File.time dir.path in
+    if time > dir.time || mode = `Thorough then
+    (
+      dir.time <- time;
+      if !App.debug_scan then
+        Printf.eprintf "[scan_playlist start] %s\n%!" dir.path;
+      let items = Iarray.of_list (M3u.load M3u.Native dir.path) in
+      dir.tracks <-
+        Iarray.mapi (fun pos item ->
+          {(find_item lib item) with pos; playlist = dir.path}
+        ) items;
+      if !App.debug_scan then
+        Printf.eprintf "[scan_playlist done] %s\n%!" dir.path;
+      true
+    )
+    else false
   with exn ->
     if !App.debug_scan then
       Printf.eprintf "[scan_playlist failed] %s\n%!" dir.path;
@@ -1054,28 +1065,34 @@ let rescan_playlist' lib _sec_opt _mode (dir : dir) =
     );
     true
 
-let rescan_viewlist' lib sec_opt _mode (dir : dir) =
-  if !App.debug_scan then
-    Printf.eprintf "[scan_viewlist start] %s\n%!" dir.path;
+let rescan_viewlist' lib sec_opt mode (dir : dir) =
   try
-    let s = File.load `Bin dir.path in
-    (match Query.parse_query s with
-    | Error msg ->
-      dir.error <- msg ^ " in viewlist query " ^ dir.path;
-      dir.tracks <- [||];
-      error lib sec_opt dir.error;
-    | Ok query ->
-      let filter (track : track) = false, false, (track.pos = -1) in
-      let _, _, tracks = Query.exec query filter lib.root in
-      dir.error <- "";
-      dir.tracks <-
-        Iarray.init (Array.length tracks) (fun i ->
-          {tracks.(i) with pos = i; playlist = dir.path}
-        );
-    );
-    if !App.debug_scan then
-      Printf.eprintf "[scan_viewlist done] %s\n%!" dir.path;
-    true
+    let time = File.time dir.path in
+    if time > dir.time || mode = `Thorough then
+    (
+      dir.time <- time;
+      if !App.debug_scan then
+        Printf.eprintf "[scan_viewlist start] %s\n%!" dir.path;
+      let s = File.load `Bin dir.path in
+      (match Query.parse_query s with
+      | Error msg ->
+        dir.error <- msg ^ " in viewlist query " ^ dir.path;
+        dir.tracks <- [||];
+        error lib sec_opt dir.error;
+      | Ok query ->
+        let filter (track : track) = false, false, (track.pos = -1) in
+        let _, _, tracks = Query.exec query filter lib.root in
+        dir.error <- "";
+        dir.tracks <-
+          Iarray.init (Array.length tracks) (fun i ->
+            {tracks.(i) with pos = i; playlist = dir.path}
+          );
+      );
+      if !App.debug_scan then
+        Printf.eprintf "[scan_viewlist done] %s\n%!" dir.path;
+      true
+    )
+  else false
   with exn ->
     if !App.debug_scan then
       Printf.eprintf "[scan_viewlist failed] %s\n%!" dir.path;
@@ -1209,41 +1226,39 @@ let rec rescan_dir' lib sec_opt mode (origin : dir) =
 and rescan_playlist lib sec_opt mode (dir : dir) =
   if !App.debug_scan then
     Printf.eprintf "[scan_playlist scheduled] %s\n%!" dir.path;
-  Safe_queue.add (true, dir.path, fun () -> rescan_playlist' lib sec_opt mode dir)
-    lib.scan.file_queue
+  Safe_queue.add (true, dir.path,
+    fun () -> rescan_playlist' lib sec_opt mode dir) lib.scan.file_queue
 
 and rescan_viewlist lib sec_opt mode (dir : dir) =
   if !App.debug_scan then
     Printf.eprintf "[scan_viewlist scheduled] %s\n%!" dir.path;
-  Safe_queue.add (true, dir.path, fun () -> rescan_viewlist' lib sec_opt mode dir)
-    lib.scan.file_queue
+  Safe_queue.add (true, dir.path,
+    fun () -> rescan_viewlist' lib sec_opt mode dir) lib.scan.file_queue
 
 and rescan_track lib sec_opt mode (track : track) =
   if !App.debug_scan then
     Printf.eprintf "[scan_track scheduled] %s\n%!" track.path;
-  Safe_queue.add (true, track.path, fun () -> rescan_track' lib sec_opt mode track)
-    lib.scan.file_queue
+  Safe_queue.add (true, track.path,
+    fun () -> rescan_track' lib sec_opt mode track) lib.scan.file_queue
 
 and rescan_dir_tracks lib sec_opt mode (dir : dir) =
   if !App.debug_scan then
     Printf.eprintf "[scan_dir_tracks scheduled] %s\n%!" dir.path;
-  Safe_queue.add (true, dir.path, fun () -> rescan_dir_tracks' lib sec_opt mode dir)
-    lib.scan.dir_queue
+  Safe_queue.add (true, dir.path,
+    fun () -> rescan_dir_tracks' lib sec_opt mode dir) lib.scan.dir_queue
 
 and rescan_dir lib sec_opt mode (dir : dir) =
+  let mode' = (mode :> [scan_mode | `VeryQuick]) in
   if Data.is_playlist dir then
-    rescan_playlist lib sec_opt `Thorough dir
+    rescan_playlist lib sec_opt mode' dir
   else if Data.is_viewlist dir then
-    rescan_viewlist lib sec_opt `Thorough dir
+    rescan_viewlist lib sec_opt mode' dir
   else
   (
     if !App.debug_scan then
       Printf.eprintf "[scan_dir scheduled] %s\n%!" dir.path;
-    Safe_queue.add
-      ( false,
-        dir.path,
-        fun () -> rescan_dir' lib sec_opt (mode :> [scan_mode | `VeryQuick]) dir
-      ) lib.scan.dir_queue
+    Safe_queue.add (false, dir.path,
+      fun () -> rescan_dir' lib sec_opt mode' dir) lib.scan.dir_queue
   )
 
 
@@ -1327,9 +1342,9 @@ let select_dir sec i =
     sec.tracks <- remember obs.tracks 100;
     load_dir sec.library dir;
     if Data.is_playlist dir then
-      rescan_playlist sec.library (Some sec) `Thorough dir
+      rescan_playlist sec.library (Some sec) `Quick dir
     else if Data.is_viewlist dir then
-      rescan_viewlist sec.library (Some sec) `Thorough dir
+      rescan_viewlist sec.library (Some sec) `Quick dir
   )
 
 
@@ -1966,8 +1981,17 @@ let save_playlist sec =
       Array.to_list (Array.map (Track.to_m3u_item_reloc base_path) tracks) in
     let s = M3u.make_ext !Track.m3u_format items in
     File.save_safe `Bin dir.path s;
-    (* Rescan so that other sections get notified of changes *)
-    rescan_playlist sec.library (Some sec) `Thorough dir;
+    dir.time <- File.time dir.path;
+    (* Rescan if needed, so that other sections get notified of changes *)
+    if
+      Array.exists (fun sec' ->
+        sec' != sec &&
+        Option.exists (fun dir' ->
+          String.starts_with ~prefix: dir'.path dir.path
+        ) sec'.current
+      ) sec.library.sections
+    then
+      rescan_playlist sec.library (Some sec) `Thorough dir;
   with exn ->
     Storage.log_exn "file" exn ("writing playlist " ^ dir.path)
 

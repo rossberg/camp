@@ -2,6 +2,7 @@
 
 Library:
 - [fix] Unicode normalisation differences in playlist repair functionality
+- [fix] Minimise possible race between modifying and rescanning a playlist
 
 
 === 0.9.9 (2026-12-24) ===

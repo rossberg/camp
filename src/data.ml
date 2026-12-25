@@ -138,6 +138,7 @@ type 'observer dir =
   parent : path option;
   nest : int;
   mutable name : string;
+  mutable time : time;
   mutable children : 'observer dir iarray;
   mutable tracks : track iarray;
   mutable search : string; (* for view lists *)
@@ -210,6 +211,7 @@ let make_dir path parent nest observer : 'a dir =
     path;
     parent;
     name = if path = "" then "" else File.name path;
+    time = 0.0;
     nest;
     children = [||];
     tracks = [||];
@@ -890,6 +892,7 @@ struct
       parent = option string (r $ "parent");
       nest = int (r $ "nest");
       name = string (r $ "name");
+      time = 0.0;
       children = iarray (dir make_observer) (r $ "children");
       tracks = iarray track (r $ "tracks");
       search = string (r $ "search");
@@ -1097,11 +1100,12 @@ struct
       let parent = option string buf in
       let nest = Option.value (option nat buf) ~default: (-1) in
       let name = string buf in
+      let time = 0.0 in
       let children = iarray (dir make_observer) buf in
       let tracks = iarray track buf in
       let search = if n = 8 then string buf else "" in
       let error = string buf in
       let observer = make_observer path in
-      {path; parent; nest; name; children; tracks; search; error; observer}
+      {path; parent; nest; name; time; children; tracks; search; error; observer}
     )
 end
