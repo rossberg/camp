@@ -1032,9 +1032,9 @@ let modify ops (st : state) sec_opt dir on_start on_pl on_click on_drop menu =
       log.info <- !info;
 
       ready := true;
-      if !modifications = Map.empty || not log.ok then
+      if !modifications = Map.empty then
       (
-        log.info <- "No playlist repairs applicable";
+        log.info <- "No playlist repairs needed";
         Library.error st.library (Some log_sec) "";
       )
       else

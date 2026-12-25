@@ -1,6 +1,7 @@
 === 0.9.10 (WIP) ===
 
 Library:
+- [fix] Playlist repair was ignored when it had only hand-picked replacements
 - [fix] Unicode normalisation differences in playlist repair functionality
 - [fix] Minimise possible race between modifying and rescanning a playlist
 
@@ -9,7 +10,8 @@ Library:
 
 This update comes with a more powerful and interactive playlist repair facility
 and the ability to split the Library pane into two instances for easier drag &
-drop. Also, context menus now have configurable links for direct web searches for a song.
+drop. Also, context menus now have configurable links for direct web searches
+for a song.
 
 Control:
 - [new] Labelling to distinguish Repeat/Loop mode indicators
