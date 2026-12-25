@@ -5,6 +5,9 @@ Library:
 - [fix] Unicode normalisation differences in playlist repair functionality
 - [fix] Minimise possible race between modifying and rescanning a playlist
 
+Visualisation:
+- [fix] Fullscreen closing immediately, last-minute bug introduced in 0.9.9
+
 
 === 0.9.9 (2026-12-24) ===
 
