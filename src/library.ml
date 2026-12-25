@@ -2147,7 +2147,7 @@ let replace_map sec map all =
           if track'.status = `Det then track' else
           Option.value (find_track sec.library track'.path) ~default: track'
         in
-        entries.(i) <- {track'' with pos = track.pos};
+        entries.(i) <- {track'' with pos = track.pos; playlist = track.playlist};
         select sec i i;
   ) entries
 
