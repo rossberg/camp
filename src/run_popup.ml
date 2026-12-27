@@ -33,16 +33,18 @@ let save_custom (st : state) sec_opt =
 
 let edit_custom (st : state) sec_opt (tab : _ Table.t)
   (view : _ Library.view) mouse kind attrs pos name s =
+  let old_columns, old_sorting = view.columns, view.sorting in
+  view.columns <- Iarray.of_list attrs;
   if Ui.has_modal_rect st.geometry.ui then
     Ui.modal_rect st.geometry.ui "popup.custom" None;
   let idx_opt = Option.map (fun (sec : Library.section) -> sec.index) sec_opt in
   Popup.set_custom st.popup idx_opt name s
-    (fun s ->
+    (fun s ->  (* valid *)
       match Query.parse_custom kind s with
       | Ok _ -> Library.error st.library sec_opt ""; true
       | Error s -> Library.error st.library sec_opt s; false
     )
-    (fun name' s' ->
+    (fun name' s' ->  (* ok *)
       let attr, w = List.nth attrs pos in
       let attr' = `Custom (name', s', ref Data.Unset) in
       let attrs' =
@@ -50,6 +52,12 @@ let edit_custom (st : state) sec_opt (tab : _ Table.t)
       view.columns <- Iarray.of_list attrs';
       view.sorting <-
         List.map (fun (a, o) -> (if a = attr then attr' else a), o) view.sorting;
+      Table.dirty tab;
+      save_custom st sec_opt;
+    )
+    (fun () ->  (* cancel *)
+      view.columns <- old_columns;
+      view.sorting <- old_sorting;
       Table.dirty tab;
       save_custom st sec_opt;
     );
@@ -77,8 +85,8 @@ let command_menu st cmds =
 
 (* Header Menu creation *)
 
-let header_menu (st : state) sec_opt (tab : _ Table.t) (view : _ Library.view) kind
-  pos current_attrs unused_attrs hide =
+let header_menu (st : state) sec_opt (tab : _ Table.t) (view : _ Library.view)
+  kind pos current_attrs unused_attrs hide =
   let mouse = Api.Mouse.pos (Ui.window st.geometry.ui) in
   let c = Ui.text_color st.geometry.ui in
   let current_attrs' =
@@ -91,16 +99,18 @@ let header_menu (st : state) sec_opt (tab : _ Table.t) (view : _ Library.view) k
     | `Custom (l, s, _), _ -> Some (l, s)
     | _ -> None
   in
+  let escape_name a =
+    match Library.attr_name a with "" -> "\"\"" | name -> name in
   let removes =
     current_attrs' |>
     List.map (fun a ->
-      `Entry (c, "Remove " ^ Library.attr_name a, Layout.KeyBind.na,
-         current_attrs <> []), a)
+      `Entry (c, "Remove " ^ escape_name a, Layout.KeyBind.na,
+        current_attrs <> []), a)
     |> List.sort compare
   and edits =
     current_attrs' |>
     List.map (fun a ->
-      `Entry (c, "Edit " ^ Library.attr_name a ^ "...", Layout.KeyBind.na,
+      `Entry (c, "Edit " ^ escape_name a ^ "...", Layout.KeyBind.na,
         custom <> None))
     |> List.sort compare
   and adds =
@@ -147,9 +157,9 @@ let header_menu (st : state) sec_opt (tab : _ Table.t) (view : _ Library.view) k
       else
       (
         (* Add custom entry *)
-        let attr = `Custom ("", "", ref Data.Unset) in
+        let attr' = `Custom ("", "", ref Data.Unset) in
         let i = min (pos + 1) (List.length attrs) in
-        let attrs' = List.take i attrs @ [attr, 40] @ List.drop i attrs in
+        let attrs' = List.take i attrs @ [attr', 40] @ List.drop i attrs in
         edit_custom st sec_opt tab view mouse kind attrs' i "" "";
       )
     )
@@ -539,6 +549,7 @@ let run_custom (st : state) (custom : Popup.custom) =
 
   if ok || cancel then
   (
+    if cancel then custom.cancel ();
     geo.popup_shown <- None;
     Popup.clear st.popup;
     Option.iter (fun i ->

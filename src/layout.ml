@@ -806,9 +806,9 @@ struct
           Ui.label g.ui (p, margin, y + (line - lh + sy 1)/2, lw, lh) `Left "SEARCH"
         let button () =
           Ui.mouse g.ui (subowner owner "search_but") (p, margin, y, lw, line) `Left
-        let edit =
+        let edit c =
           Ui.rich_edit_text g.ui (subowner owner "search_edit")
-            (p, x, y, -div, line) rich_edit_text_style true
+            (p, x, y, -div, line) rich_edit_text_style true c `Regular
 
         let key = key KeyBind.search
         let context () =
@@ -925,9 +925,9 @@ struct
         struct
           let area args = Ui.browser_entry_text_area g.ui area style args
           let box area = Ui.box g.ui area `Black
-          let edit area pad =
+          let edit area pad c =
             Ui.rich_edit_text g.ui (subowner owner "name_edit")
-              area rich_edit_text_style true
+              area rich_edit_text_style true c `Regular
         end
 
         (* Divider *)
@@ -1160,9 +1160,9 @@ struct
         Ui.label g.ui (p, 0, footer + (line - lh + sy 1)/2, lw, lh) `Left "FILE"
       let button () =
         Ui.mouse g.ui "file_but" (p, 0, footer, lw - sx 3, line) `Left
-      let edit =
+      let edit c =
         Ui.rich_edit_text g.ui "file_edit"
-          (p, lw, footer, -1, line) rich_edit_text_style true
+          (p, lw, footer, -1, line) rich_edit_text_style true c `Regular
     end
 
     (* Buttons *)
@@ -1297,12 +1297,14 @@ struct
       Ui.popup g.ui "custom" (x, y, w, h) (zoom_margin g)
         (false, false, false) true
 
+    let style = {rich_edit_text_style with refl_r = 0}
     let name =
       Ui.rich_edit_text g.ui (subowner "custom" "name_edit")
-        (p, gutter/2, 0, -gutter/2, line) rich_edit_text_style true `Black
-    let text =
+        (p, gutter/2, 0, -gutter/2, line) style false
+        (Ui.text_color g.ui) `Inverted
+    let text c =
       Ui.rich_edit_text g.ui (subowner "custom" "text_edit")
-        (p, gutter/2, line, -gutter/2, line) rich_edit_text_style false
+        (p, gutter/2, line, -gutter/2, line) style false c `Regular
 
     module Key =
     struct

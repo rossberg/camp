@@ -22,6 +22,7 @@ type custom =
   expr : Edit.t;
   valid : string -> bool;
   ok : string -> string -> unit;
+  cancel : unit -> unit;
 }
 
 type t = private
@@ -40,7 +41,7 @@ val clear : t -> unit
 val set_menu : t -> Ui.menu_entry iarray -> (int -> unit) -> unit
 val set_zoom : t -> zoom -> unit
 val set_custom : t -> int option -> string -> string ->
-  (string -> bool) -> (string -> string -> unit) -> unit
+  (string -> bool) -> (string -> string -> unit) -> (unit -> unit) -> unit
 
 val fullscreen : t -> bool -> unit
 val volume_change : t -> time -> unit

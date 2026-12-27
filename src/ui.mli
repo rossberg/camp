@@ -144,7 +144,7 @@ val display_text :
 
 type rich_edit_text_style = display_text_style
 
-val rich_edit_text : t -> owner -> area -> rich_edit_text_style -> bool -> color -> Edit.t -> Uchar.t
+val rich_edit_text : t -> owner -> area -> rich_edit_text_style -> bool -> color -> inversion -> Edit.t -> Uchar.t
 
 type button_label =
   [ `Text of string

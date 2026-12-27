@@ -22,6 +22,7 @@ type custom =
   expr : Edit.t;
   valid : string -> bool;
   ok : string -> string -> unit;
+  cancel : unit -> unit;
 }
 
 type t =
@@ -57,13 +58,13 @@ let set_zoom pop zoom =
   pop.kind <- Some (`Zoom zoom);
   pop.fullscreen <- false
 
-let set_custom pop section l s valid ok =
+let set_custom pop section l s valid ok cancel =
   let name = Edit.make_with 100 l in
   let expr = Edit.make_with 100 s in
   Edit.focus (if l = "" then name else expr);
   Edit.move_end name;
   Edit.move_end expr;
-  pop.kind <- Some (`Custom {section; name; expr; valid; ok});
+  pop.kind <- Some (`Custom {section; name; expr; valid; ok; cancel});
   pop.fullscreen <- false
 
 let fullscreen pop b = pop.fullscreen <- b

@@ -408,7 +408,6 @@ let mouse_focus ui area r v v1 v2 offset =
   )
 
 
-
 (* Fonts *)
 
 let font_purge ui =
@@ -1609,18 +1608,27 @@ let display_text ui area sty align c s =
 
 type rich_edit_text_style = display_text_style
 
-let rich_edit_text ui owner area sty highlight c (edit : Edit.t) =
+let rich_edit_text ui owner area sty highlight c inv (edit : Edit.t) =
   let mouse_focus = display ui area sty.refl_r in
+  let c', mouse_focus' =
+    match inv with
+    | `Regular -> c, mouse_focus
+    | `Inverted ->
+      let x, y, w, h = dim ui area in
+      Draw.fill_rect ui.win (x + sty.pad_w) (y + sty.pad_h)
+        (max 0 (w - 2 * sty.pad_w)) (max 0 (h - 2 * sty.pad_h)) c;
+      `Black, ignore
+  in
   let s', scroll', sel', ch =
     edit_text ui owner (display_text_area ui area sty)
-      edit.text edit.scroll edit.sel_range c edit.focus
+      edit.text edit.scroll edit.sel_range c' edit.focus
   in
   if highlight && edit.focus then
   (
     let _, _, _, h = dim ui area in
     focus ui area (h / 2);
   );
-  mouse_focus ();
+  mouse_focus' ();
 
   if s' <> edit.text then
     Edit.update edit s';
@@ -3177,7 +3185,8 @@ and draw_item ui sty owner xl xr y xmax ymin ymax vscroll = function
     scrolled_area xr y (xmax - xr) sty.edit_h ymin ymax vscroll (fun area ->
       let s = ed.Edit.text in
       box ui area `Black;
-      ignore (rich_edit_text ui owner area (edit_style sty) false color ed);
+      ignore
+        (rich_edit_text ui owner area (edit_style sty) false color `Regular ed);
       if ed.focus then f ed;
       if s <> ed.text then g ed.text;
     );
@@ -3199,7 +3208,8 @@ and draw_item ui sty owner xl xr y xmax ymin ymax vscroll = function
       let prev = if n >= nmax then [] else [string_of_int (n + 1)] in
       let next = if n <= nmin then [] else [string_of_int (n - 1)] in
       Edit.set_history ed prev next;
-      ignore (rich_edit_text ui owner' area (edit_style sty) false color ed);
+      ignore
+        (rich_edit_text ui owner' area (edit_style sty) false color `Regular ed);
       if ed.focus then f ed;
       if s <> ed.text && valid () then
         g (int_of_string ed.text)

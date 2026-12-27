@@ -245,8 +245,10 @@ and run' (st : state) (x, y, w, h as r) =
   );
 
   let focus_change =
-    if WindowUi.Key.next_focus () then (State.focus_next st; true) else
-    if WindowUi.Key.prev_focus () then (State.focus_prev st; true) else false
+    Ui.except_modal geo.ui "run.focus" (fun () ->
+      if WindowUi.Key.next_focus () then (State.focus_next st; true) else
+      if WindowUi.Key.prev_focus () then (State.focus_prev st; true) else false
+    )
   in
 
   (* Run panes *)

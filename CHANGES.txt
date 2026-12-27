@@ -2,6 +2,7 @@
 
 Library:
 - [fix] Playlist repair was ignored when it had only hand-picked replacements
+- [fix] Focus, coloring, reverting of edit popup for custom table columns
 - [fix] Unicode normalisation differences in playlist repair functionality
 - [fix] Minimise possible race between modifying and rescanning a playlist
 
@@ -9,7 +10,7 @@ Visualisation:
 - [fix] Fullscreen closing immediately, last-minute bug introduced in 0.9.9
 
 UI:
-- [chg] Some more reflections
+- [chg] Some more immersive reflections
 - [chg] Increase text size of edit fields in Settings
 
 
