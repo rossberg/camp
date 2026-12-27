@@ -304,7 +304,8 @@ and setting_item =
 
 type settings_style =
   { margin : int;
-    item_h : int;     (* size for buttons, indicators, edit fields etc. *)
+    item_h : int;     (* size for buttons, indicators, etc. *)
+    edit_h : int;     (* size for edit fields *)
     label_h : int;    (* text size for choice labels *)
     pad_w : int;      (* padding between button and label or indicator *)
     pad_h : int;      (* padding between lines *)

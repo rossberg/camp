@@ -181,6 +181,7 @@ struct
   let settings_style : Ui.settings_style =
     { margin = g.margin;
       item_h = label_h g * 4 / 3;
+      edit_h = label_h g * 4 / 3 + 2 * pad_h g;
       label_h = label_h g;
       pad_w = label_h g / 3;
       pad_h = label_h g / 4;

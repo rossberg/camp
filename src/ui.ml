@@ -2971,6 +2971,7 @@ and setting_item =
 type settings_style =
   { margin : int;
     item_h : int;
+    edit_h : int;
     label_h : int;
     pad_w : int;
     pad_h : int;
@@ -3028,12 +3029,17 @@ let rec settings_h ui sty xr xmax = function
 and setting_h ui sty xr xmax (_name, item) =
   let _, wr = item_w ui sty item in
   if xr + wr >= 0 && xr + wr <= xmax then
-    sty.item_h + sty.sep_h  (* flat *)
+    item_h_flat ui sty item + sty.sep_h
   else
     item_h ui sty xr xmax item + sty.sep_h
 
+and item_h_flat _ui sty = function
+  | `Text _ | `Number _ -> sty.edit_h
+  | `Toggle _ | `Choice _ | `Buttons _ | `Section _ -> sty.item_h
+
 and item_h ui sty xr xmax = function
-  | `Toggle _ | `Text _ | `Number _ -> sty.item_h
+  | `Text _ | `Number _ -> sty.edit_h
+  | `Toggle _ -> sty.item_h
   | `Buttons buttons ->
     sty.item_h + (List.length buttons - 1) * (sty.item_h + 2 * sty.pad_h)
   | `Choice choices ->
@@ -3063,7 +3069,7 @@ and item_focus_dy ui sty xr xmax = function
       (settings_focus_dy ui sty xr xmax settings)
 
 
-let edit_style = {pad_w = 1; pad_h = 1}
+let edit_style sty = {pad_w = 2; pad_h = (sty.edit_h - sty.item_h) / 2}
 
 let scrolled_area x y w h ymin ymax vscroll f =
   let y' = y - vscroll in
@@ -3128,14 +3134,14 @@ and draw_item ui sty owner xl xr y xmax ymin ymax vscroll = function
     draw_choices ui sty owner xr y xmax ymin ymax vscroll choices
 
   | `Text (ed, color, f, g) ->
-    scrolled_area xr y (xmax - xr) sty.item_h ymin ymax vscroll (fun area ->
+    scrolled_area xr y (xmax - xr) sty.edit_h ymin ymax vscroll (fun area ->
       let s = ed.Edit.text in
       box ui area `Black;
-      ignore (rich_edit_text ui owner area edit_style false color ed);
+      ignore (rich_edit_text ui owner area (edit_style sty) false color ed);
       if ed.focus then f ed;
       if s <> ed.text then g ed.text;
     );
-    y + sty.item_h
+    y + sty.edit_h
 
   | `Number (name, ed, n, nmin, nmax, f, g) ->
     let owner' = owner ^ ":" ^ name in
@@ -3144,23 +3150,24 @@ and draw_item ui sty owner xl xr y xmax ymin ymax vscroll = function
       n' >= nmin && n' <= nmax
     in
     let zeros = String.make (int_of_float (Float.log10 (float nmax)) + 2) '0' in
-    let w1 = Draw.text_width ui.win sty.item_h (font ui sty.item_h) zeros in
+    let w1 = Draw.text_width ui.win sty.edit_h (font ui sty.edit_h) zeros in
     let color = if valid () then text_color ui else error_color ui in
-    scrolled_area xr y w1 sty.item_h ymin ymax vscroll (fun area ->
+    scrolled_area xr y w1 sty.edit_h ymin ymax vscroll (fun area ->
       box ui area `Black;
       let s = ed.text in
       let n = Option.value (int_of_string_opt s) ~default: (-1) in
       let prev = if n >= nmax then [] else [string_of_int (n + 1)] in
       let next = if n <= nmin then [] else [string_of_int (n - 1)] in
       Edit.set_history ed prev next;
-      ignore (rich_edit_text ui owner' area edit_style false color ed);
+      ignore (rich_edit_text ui owner' area (edit_style sty) false color ed);
       if ed.focus then f ed;
       if s <> ed.text && valid () then
         g (int_of_string ed.text)
     );
     let xr' = xr + w1 + sty.pad_w in
+    let y' = y + (sty.edit_h - sty.item_h) / 2 in
     let sh = sty.item_h/2 in
-    scrolled_area xr' y sty.item_h sty.item_h ymin ymax vscroll (fun area ->
+    scrolled_area xr' y' sty.item_h sty.item_h ymin ymax vscroll (fun area ->
       if labeled_button ui (owner' ^ ":dn") area sh `White `Down no_modkey false (Some false)
       && n > nmin then
       (
@@ -3170,7 +3177,7 @@ and draw_item ui sty owner xl xr y xmax ymin ymax vscroll = function
       )
     );
     let xr'' = xr' + sty.item_h in
-    scrolled_area xr'' y sty.item_h sty.item_h ymin ymax vscroll (fun area ->
+    scrolled_area xr'' y' sty.item_h sty.item_h ymin ymax vscroll (fun area ->
       if labeled_button ui (owner' ^ ":up") area sh `White `Up no_modkey false (Some false)
       && n < nmax then
       (
@@ -3180,11 +3187,11 @@ and draw_item ui sty owner xl xr y xmax ymin ymax vscroll = function
       )
     );
     let xr''' = xr'' + sty.item_h + sty.pad_w in
-    let y' = y + (sty.item_h - sty.label_h) / 2 in
-    scrolled_area xr''' y' (xmax - xr''') sty.label_h ymin ymax vscroll (fun area ->
+    let y'' = y + (sty.item_h - sty.label_h) / 2 in
+    scrolled_area xr''' y'' (xmax - xr''') sty.label_h ymin ymax vscroll (fun area ->
       label ui area `Left name
     );
-    y + sty.item_h
+    y + sty.edit_h
 
   | `Buttons buttons ->
     draw_buttons ui sty owner xr y xmax ymin ymax vscroll buttons

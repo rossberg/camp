@@ -8,6 +8,9 @@ Library:
 Visualisation:
 - [fix] Fullscreen closing immediately, last-minute bug introduced in 0.9.9
 
+UI:
+- [chg] Increase text size of edit fields in Settings
+
 
 === 0.9.9 (2026-12-24) ===
 
