@@ -496,8 +496,9 @@ let run_zoom (st : state) (zoom : Popup.zoom) =
     )
   );
 
-  if !closing || zoom' = Current (* ejected *)
-  || not st.popup.fullscreen && Api.Mouse.is_released `Left then
+  if !closing (* visualisation zoom or fullscreen *)
+  || zoom <> Current && Api.Mouse.is_released `Left (* cover zoom *)
+  || zoom' = Current (* ejected *) then
   (
     if zoom = Current then
       Ui.modal_rect geo.ui "run.zoom" None
