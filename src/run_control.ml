@@ -191,8 +191,9 @@ let run (st : state) =
   let remaining = length -. elapsed in
   let focus = not modal && (pl.table.focus || State.focus_none st) in
 
+  let mouse_focus = ControlUi.Info.display () in
+
   (* Time *)
-  ControlUi.Info.box ();
   let t =
     match ctl.timemode with
     | `Elapse -> elapsed
@@ -336,7 +337,7 @@ let run (st : state) =
   seek st seek_delta;
 
   (* Mouse reflection *)
-  ControlUi.Info.refl ();
+  mouse_focus ();
 
   (* Looping *)
   (match ctl.loop with

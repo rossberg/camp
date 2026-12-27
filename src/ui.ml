@@ -382,7 +382,7 @@ let mouse_focus' ui r v offset =
   Draw.gradient_circ ui.win (mx + offset - r) (my + offset - r) (2 * r) (2 * r)
     (`Trans (`White, v)) (`Trans (`White, 0x00))
 
-let mouse_focus ui area r v offset =
+let mouse_focus ui area r v v1 v2 offset =
   let x, y, w, h = dim ui area in
   let rr = (x - r - offset, y - r - offset, w + 2*r, h + 2*r) in
   if mouse_inside ui rr then
@@ -390,7 +390,23 @@ let mouse_focus ui area r v offset =
     Draw.clip ui.win x y w h;
     mouse_focus' ui r v offset;
     Draw.unclip ui.win;
+    if v1 > 0x0 then
+    (
+      Draw.clip ui.win x y w 1;
+      mouse_focus' ui r v1 0;
+      Draw.unclip ui.win;
+      Draw.clip ui.win x y 1 h;
+      mouse_focus' ui r v1 0;
+      Draw.unclip ui.win;
+    );
+    if v2 > 0x0 then
+    (
+      Draw.clip ui.win x (y + h - 1) w 1;
+      mouse_focus' ui r v2 0;
+      Draw.unclip ui.win;
+    );
   )
+
 
 
 (* Fonts *)
@@ -1099,22 +1115,22 @@ let button ui owner area ?(protrude = true) modkey focus active =
   Draw.image_part ui.win x y w h' sx sy w h' 0.0 img;
   let grey_left, shine_left = if status = `Pressed then 0x30, 0x20 else 0x50, 0x40 in
   Draw.fill_rect ui.win (x + 1) (y + 1) 1 (h - 2) (`Gray grey_left);
-  mouse_focus ui (-1, x + 1, y + 1, 1, h - 2) (2 * w) shine_left 0;
+  mouse_focus ui (-1, x + 1, y + 1, 1, h - 2) (2 * w) shine_left 0x0 0x0 0;
   Draw.fill_rect ui.win (x + w - 1) (y + 1) 1 (h - 2) `Black;
   if protrude then
   (
     let grey_top, shine_top = if status = `Pressed then 0x00, 0x00 else 0x60, 0x40 in
     Draw.fill_rect ui.win (x + 1) (y + 1) (w - 3) 1 (`Gray grey_top);
-    mouse_focus ui (-1, x + 1, y + 1, w - 3, 1) (2 * w) shine_top 0;
+    mouse_focus ui (-1, x + 1, y + 1, w - 3, 1) (2 * w) shine_top 0x0 0x0 0;
   )
   else
   (
     let grey_top, shine_top = if status = `Pressed then 0x00, 0x00 else 0x10, 0x20 in
     Draw.fill_rect ui.win (x + 1) (y + 1) (w - 3) 1 (`Gray grey_top);
-    mouse_focus ui (-1, x + 1, y + 1, w - 3, 1) 20 shine_top 0;
+    mouse_focus ui (-1, x + 1, y + 1, w - 3, 1) 20 shine_top 0x0 0x0 0;
   );
   (*Draw.rect ui.win x y (w - 1) h (border ui status);*)
-  mouse_focus ui (-1, x, y, w - 1, h - 1) w 0x50 (-5);
+  mouse_focus ui (-1, x, y, w - 1, h - 1) w 0x50 0x0 0x0 (-5);
   match active with
   | None -> false
   | Some active -> if status = `Released then not active else active
@@ -1568,22 +1584,44 @@ let edit_text ui owner area s scroll selection c focus =
       s, scroll', Some (lprim, rprim, sec), ch
 
 
-type rich_edit_text_style =
+type display_text_style =
   { pad_w : int;
     pad_h : int;
+    refl_r : int;
   }
 
-let rich_edit_text ui owner area style highlight c (edit : Edit.t) =
+let display ui area r =
   let x, y, w, h = dim ui area in
-  let x', y' = x + style.pad_w, y + style.pad_h in
-  let w', h' = max 1 (w - 2 * style.pad_w), max 1 (h - 2 * style.pad_h) in
-  let area' = (-1, x', y', w', h') in
-
   Draw.fill_rect ui.win x y w h `Black;
+  fun () -> mouse_focus ui area r 0x30 0x80 0x40 0
+
+let display_text_area ui area sty =
+  let x, y, w, h = dim ui area in
+  let x', y' = x + sty.pad_w, y + sty.pad_h in
+  let w', h' = max 1 (w - 2 * sty.pad_w), max 1 (h - 2 * sty.pad_h) in
+  (-1, x', y', w', h')
+
+let display_text ui area sty align c s =
+  let mouse_focus = display ui area sty.refl_r in
+  color_text ui (display_text_area ui area sty) align c `Regular true s;
+  mouse_focus ()
+
+
+type rich_edit_text_style = display_text_style
+
+let rich_edit_text ui owner area sty highlight c (edit : Edit.t) =
+  let mouse_focus = display ui area sty.refl_r in
   let s', scroll', sel', ch =
-    edit_text ui owner area' edit.text edit.scroll edit.sel_range c edit.focus
+    edit_text ui owner (display_text_area ui area sty)
+      edit.text edit.scroll edit.sel_range c edit.focus
   in
-  if highlight && edit.focus then focus ui area (h / 2);
+  if highlight && edit.focus then
+  (
+    let _, _, _, h = dim ui area in
+    focus ui area (h / 2);
+  );
+  mouse_focus ();
+
   if s' <> edit.text then
     Edit.update edit s';
   Edit.scroll edit scroll';
@@ -2218,7 +2256,7 @@ let rich_table ui owner area (sty : rich_table_style) cols header_opt
 
     (* Focus and mouse reflection *)
     if tab.focus then focus ui table_area (rh / 2);
-    mouse_focus ui area sty.refl_r 0x20 0;
+    mouse_focus ui area sty.refl_r 0x20 0x80 0x40 0;
 
     (* Keys *)
     let result =
@@ -2832,7 +2870,7 @@ let grid_table ui owner area (sty : grid_table_style) header_opt
 
     (* Focus and mouse reflection *)
     if tab.focus then focus ui table_area (sty.text_h / 2);
-    mouse_focus ui area sty.refl_r 0x20 0;
+    mouse_focus ui area sty.refl_r 0x20 0x80 0x40 0;
 
     (* Keys *)
     let result =
@@ -2980,6 +3018,7 @@ type settings_style =
     indent_w : int;
     scroll_w : int;
     scroll_l : int;
+    refl_r : int;
   }
 
 let rec settings_w ui sty = function
@@ -3069,7 +3108,8 @@ and item_focus_dy ui sty xr xmax = function
       (settings_focus_dy ui sty xr xmax settings)
 
 
-let edit_style sty = {pad_w = 2; pad_h = (sty.edit_h - sty.item_h) / 2}
+let edit_style sty =
+  {pad_w = 2; pad_h = (sty.edit_h - sty.item_h) / 2; refl_r = sty.refl_r}
 
 let scrolled_area x y w h ymin ymax vscroll f =
   let y' = y - vscroll in

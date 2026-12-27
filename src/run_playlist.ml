@@ -315,5 +315,4 @@ let run (st : state) =
     fmt_total pl.total_selected ^ "/"
   in
   let s2 = fmt_total pl.total in
-  PlaylistUi.Total.box ();
   PlaylistUi.Total.text (s1 ^ s2)

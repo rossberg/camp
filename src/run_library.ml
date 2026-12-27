@@ -1511,10 +1511,9 @@ let run_browse_info (st : state) (sec : section) =
 
   if MessageUi.shown then
   (
-    MessageUi.box ();
     let now = Unix.gettimeofday () in
     if sec.error <> "" && now -. sec.error_time < 10.0 then
-      MessageUi.text (Ui.error_color geo.ui) `Regular true sec.error
+      MessageUi.text (Ui.error_color geo.ui) sec.error
     else if sec.current <> None then
     (
       let tr = Table.length sec.tracks in
@@ -1540,7 +1539,7 @@ let run_browse_info (st : state) (sec : section) =
       let count name m n = fmt "%s%d %s%s" (sel m) n name (plu n) in
       let counts = String.concat ", "
         [count "artist" ars ar; count "album" als al; count "track" trs tr] in
-      MessageUi.text (Ui.text_color geo.ui) `Regular true counts
+      MessageUi.text (Ui.text_color geo.ui) counts
     )
   )
 
@@ -1554,8 +1553,7 @@ let run_log_info (st : state) =
   let (module SectionUi) = WindowUi.Library.sections.(geo.library_split - 1) in
   let module MessageUi = SectionUi.Message in
 
-  MessageUi.box ();
-  MessageUi.text (Ui.text_color geo.ui) `Regular true log.info
+  MessageUi.text (Ui.text_color geo.ui) log.info
 
 
 (* Buttons *)

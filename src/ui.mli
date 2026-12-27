@@ -93,7 +93,7 @@ val wheel : t -> area -> float * float
 (* Focus *)
 
 val focus : t -> area -> int -> unit
-val mouse_focus : t -> area -> int -> int -> int -> unit
+val mouse_focus : t -> area -> int -> int -> int -> int -> int -> unit
 
 (* Window *)
 
@@ -132,14 +132,17 @@ val color_text : t -> area -> align -> color -> inversion -> bool -> string -> u
 val trans_text : t -> area -> align -> color -> inversion -> bool -> string -> unit
 val ticker : t -> area -> string -> unit
 
-(*
-val edit_text : t -> owner -> area -> string -> int -> (int * int * int) option -> color -> bool -> string * int * (int * int * int) option * Uchar.t
-*)
-
-type rich_edit_text_style =
+type display_text_style =
   { pad_w : int;
     pad_h : int;
+    refl_r : int;
   }
+
+val display : t -> area -> int -> (unit -> unit)
+val display_text :
+  t -> area -> display_text_style -> align -> color -> string -> unit
+
+type rich_edit_text_style = display_text_style
 
 val rich_edit_text : t -> owner -> area -> rich_edit_text_style -> bool -> color -> Edit.t -> Uchar.t
 
@@ -314,6 +317,7 @@ type settings_style =
     indent_w : int;   (* indentation width for section items *)
     scroll_w : int;   (* scrollbar width *)
     scroll_l : int;   (* scrollbar line width *)
+    refl_r : int;
   }
 
 val settings :

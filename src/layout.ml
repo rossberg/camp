@@ -137,10 +137,14 @@ struct
   let subowner owner sub = owner ^ ":" ^ sub
   let idxowner owner i = owner ^ "_" ^ string_of_int i
 
-  let rich_edit_text_style : Ui.rich_edit_text_style =
+  let display_text_style : Ui.display_text_style =
     { pad_w = pad_w g;
       pad_h = pad_h g;
+      refl_r = g.reflection / 2;
     }
+
+  let rich_edit_text_style : Ui.rich_edit_text_style =
+    display_text_style
 
   let rich_table_style sh has_heading can_jump : Ui.rich_table_style =
     { gutter_w = gutter_w g;
@@ -190,6 +194,7 @@ struct
       indent_w = margin g;
       scroll_w = scrollbar_w g;
       scroll_l = scrollbar_l g;
+      refl_r = g.reflection;
     }
 
 
@@ -403,8 +408,7 @@ struct
       let margin' = smin 4
 
       let area = (p, x, y, w, h)
-      let box () = Ui.box g.ui area `Black
-      let refl () = Ui.mouse_focus g.ui area (control_h g + h) 0x30 0
+      let display () = Ui.display g.ui area (control_h g + h)
 
       (* Volume *)
       module Volume =
@@ -623,14 +627,16 @@ struct
 
     module Total =
     struct
-      let tw = -margin - scrollbar_w g
       let tx = margin + 4 * sep + 7 * edit_w g  (* = Edit.x 4 7 *)
       let ty = footer
+      let area = Ui.rich_table_inner_area g.ui (p, tx, ty, -margin, line) style
 
-      let box () = Ui.box g.ui (p, tx, ty, tw, line) `Black
       let text =
-        Ui.text g.ui (p, tx, ty + padh, tw - (gutter + 1)/2, text)
-          `Right `Regular true
+        Ui.display_text g.ui area
+          { display_text_style with
+            pad_w = (gutter + 1)/2;  (* cf. Ui.draw_table *)
+            pad_h = (line - text)/2;
+          } `Right (Ui.text_color g.ui)
     end
 
     (* Edit Pane *)
@@ -844,9 +850,8 @@ struct
         let p = Ui.pane g.ui (subowner owner "msg") (x, y, w, h)
 
         let mw = -2 * edit_w g (* = Copy.x 0 0 *) - sx 4
-        let box () = Ui.box g.ui (p, 0, footer, mw, line) `Black
         let text =
-          Ui.color_text g.ui (p, sx 2, footer + padh, mw - sx 4, text) `Left
+          Ui.display_text g.ui (p, 0, footer, mw, line) display_text_style `Left
       end
 
       (* Copy Buttons *)
@@ -1233,7 +1238,7 @@ struct
     let full () =
       Ui.mouse g.ui "zoom" area `Left && Api.Mouse.is_double_click `Left
     let drag () = Ui.drag g.ui "zoom" area (1, 1)
-    let refl () = Ui.mouse_focus g.ui area (control_h g) 0x30 0
+    let refl () = Ui.mouse_focus g.ui area (control_h g) 0x30 0x0 0x0 0
   end
 
 
