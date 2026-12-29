@@ -377,32 +377,41 @@ let focus ui area b =
   focus' ui x y w h b (text_color ui) `Inside
 
 
-let mouse_focus' ui r v offset =
+let mouse_focus' ui offset r v =
   let mx, my = Mouse.pos ui.win in
   Draw.gradient_circ ui.win (mx + offset - r) (my + offset - r) (2 * r) (2 * r)
     (`Trans (`White, v)) (`Trans (`White, 0x00))
 
-let mouse_focus ui area r v v1 v2 offset =
+let mouse_focus ui area offset r v vlft vtop vrgt vbot =
   let x, y, w, h = dim ui area in
   let rr = (x - r - offset, y - r - offset, w + 2*r, h + 2*r) in
   if mouse_inside ui rr then
   (
     Draw.clip ui.win x y w h;
-    mouse_focus' ui r v offset;
+    mouse_focus' ui offset r v;
     Draw.unclip ui.win;
-    if v1 > 0x0 then
+    if vlft > 0x0 then
     (
-      Draw.clip ui.win x y w 1;
-      mouse_focus' ui r v1 0;
-      Draw.unclip ui.win;
-      Draw.clip ui.win x y 1 h;
-      mouse_focus' ui r v1 0;
+      Draw.clip ui.win x (y + 1) 1 (h - 1);
+      mouse_focus' ui 0 r vlft;
       Draw.unclip ui.win;
     );
-    if v2 > 0x0 then
+    if vtop > 0x0 then
     (
-      Draw.clip ui.win x (y + h - 1) w 1;
-      mouse_focus' ui r v2 0;
+      Draw.clip ui.win x y w 1;
+      mouse_focus' ui 0 r vtop;
+      Draw.unclip ui.win;
+    );
+    if vrgt > 0x0 then
+    (
+      Draw.clip ui.win (x + w - 1) (y + 1) 1 (h - 2);
+      mouse_focus' ui 0 r vrgt;
+      Draw.unclip ui.win;
+    );
+    if vbot > 0x0 then
+    (
+      Draw.clip ui.win (x + 1) (y + h - 1) (w - 1) 1;
+      mouse_focus' ui 0 r vbot;
       Draw.unclip ui.win;
     );
   )
@@ -466,7 +475,7 @@ let background ui x y w h =
   Draw.fill_rect ui.win (x + 1) (y + h - 2) (w - 1) 2 (`Gray 0x10);
   Draw.fill_rect ui.win (x + w - 1) y 1 (h - 2) (`Gray 0x10);
 
-  mouse_focus' ui ((min w h) / 4) 0x20 0;
+  mouse_focus' ui 0 ((min w h) / 4) 0x20;
 
   if partial then Draw.unclip ui.win
 
@@ -1114,22 +1123,22 @@ let button ui owner area ?(protrude = true) modkey focus active =
   Draw.image_part ui.win x y w h' sx sy w h' 0.0 img;
   let grey_left, shine_left = if status = `Pressed then 0x30, 0x20 else 0x50, 0x40 in
   Draw.fill_rect ui.win (x + 1) (y + 1) 1 (h - 2) (`Gray grey_left);
-  mouse_focus ui (-1, x + 1, y + 1, 1, h - 2) (2 * w) shine_left 0x0 0x0 0;
+  mouse_focus ui (-1, x + 1, y + 1, 1, h - 2) (2 * w) 0 shine_left 0x0 0x0 0x0 0x0;
   Draw.fill_rect ui.win (x + w - 1) (y + 1) 1 (h - 2) `Black;
   if protrude then
   (
     let grey_top, shine_top = if status = `Pressed then 0x00, 0x00 else 0x60, 0x40 in
     Draw.fill_rect ui.win (x + 1) (y + 1) (w - 3) 1 (`Gray grey_top);
-    mouse_focus ui (-1, x + 1, y + 1, w - 3, 1) (2 * w) shine_top 0x0 0x0 0;
+    mouse_focus ui (-1, x + 1, y + 1, w - 3, 1) 0 (2 * w) shine_top 0x0 0x0 0x0 0x0;
   )
   else
   (
     let grey_top, shine_top = if status = `Pressed then 0x00, 0x00 else 0x10, 0x20 in
     Draw.fill_rect ui.win (x + 1) (y + 1) (w - 3) 1 (`Gray grey_top);
-    mouse_focus ui (-1, x + 1, y + 1, w - 3, 1) 20 shine_top 0x0 0x0 0;
+    mouse_focus ui (-1, x + 1, y + 1, w - 3, 1) 0 20 shine_top 0x0 0x0 0x0 0x0;
   );
   (*Draw.rect ui.win x y (w - 1) h (border ui status);*)
-  mouse_focus ui (-1, x, y, w - 1, h - 1) w 0x50 0x0 0x0 (-5);
+  mouse_focus ui (-1, x, y, w - 1, h - 1) (-5) w 0x50 0x0 0x0 0x0 0x0;
   match active with
   | None -> false
   | Some active -> if status = `Released then not active else active
@@ -1592,7 +1601,7 @@ type display_text_style =
 let display ui area r =
   let x, y, w, h = dim ui area in
   Draw.fill_rect ui.win x y w h `Black;
-  fun () -> mouse_focus ui area r 0x30 0x80 0x40 0
+  fun () -> mouse_focus ui area 0 r 0x30 0x80 0x80 0x20 0x40
 
 let display_text_area ui area sty =
   let x, y, w, h = dim ui area in
@@ -1974,7 +1983,7 @@ type rich_table_action =
 
 let rich_table_inner_area _ui area sty =
   let p, ax, ay, aw, ah = area in
-  let ty =
+  let ty = 1 (*table_pad sty.gutter_w*) +
     if not sty.has_heading then ay else ay + sty.text_h + 2 * sty.pad_h + 2 in
   let tw = aw - (if sty.scroll_w = 0 then 0 else sty.scroll_w + 1) in
   let th =
@@ -2038,7 +2047,7 @@ let rich_table ui owner area (sty : rich_table_style) cols header_opt
   let p, ax, ay, aw, ah = area in
   let rh = sty.text_h + 2 * sty.pad_h in
   let _, tx, ty, tw, th = rich_table_inner_area ui area sty in
-  let header_area = (p, ax, ay, tw, rh) in
+  let header_area = (p, ax, ay + 1, tw, rh) in
   let table_area = (p, ax, ty, tw, th) in
   let vscroll_area =
     (p, (if aw < 0 then tw else ax + tw) + 1, ay, sty.scroll_w, ah) in
@@ -2048,6 +2057,8 @@ let rich_table ui owner area (sty : rich_table_style) cols header_opt
 
   let shift = is_shift_down () in
   let command = is_command_down () in
+
+  box ui (p, ax, ay + 1 + rh, tw, 2) `Black;
 
   Mutex.protect tab.mutex (fun () ->
     let len = Table.length tab in
@@ -2264,7 +2275,7 @@ let rich_table ui owner area (sty : rich_table_style) cols header_opt
 
     (* Focus and mouse reflection *)
     if tab.focus then focus ui table_area (rh / 2);
-    mouse_focus ui area sty.refl_r 0x20 0x80 0x40 0;
+    mouse_focus ui area 0 sty.refl_r 0x20 0x80 0x80 0x0 0x40;
 
     (* Keys *)
     let result =
@@ -2582,7 +2593,7 @@ let _ =
 
 let grid_table_inner_area _ui area sty =
   let p, ax, ay, aw, ah = area in
-  let ty =
+  let ty = 1 (*table_pad sty.gutter_w*) +
     if not sty.has_heading then ay else ay + sty.text_h + 2 * sty.pad_h + 2 in
   let tw = aw - (if sty.scroll_w = 0 then 0 else sty.scroll_w + 1) in
   let th = ah - (if ah < 0 then 0 else ty - ay) in
@@ -2635,11 +2646,13 @@ let grid_table ui owner area (sty : grid_table_style) header_opt
   let p, ax, ay, aw, ah = area in
   let ch = sty.text_h + 2 * sty.pad_h in
   let _, _, ty, tw, th = grid_table_inner_area ui area sty in
-  let header_area = (p, ax, ay, tw, ch) in
+  let header_area = (p, ax, ay + 1, tw, ch) in
   let table_area = (p, ax, ty, tw, th) in
   let vscroll_area =
     (p, (if aw < 0 then tw else ax + aw + 1), ay, sty.scroll_w, ah) in
   let (x, y, w, h) as r = dim ui table_area in
+
+  box ui (p, ax, ay + 1 + ch, tw, 2) `Black;
 
   (* Grid resize; compute first to minimise lag *)
   let owner' = owner ^ ":body" in
@@ -2878,7 +2891,7 @@ let grid_table ui owner area (sty : grid_table_style) header_opt
 
     (* Focus and mouse reflection *)
     if tab.focus then focus ui table_area (sty.text_h / 2);
-    mouse_focus ui area sty.refl_r 0x20 0x80 0x40 0;
+    mouse_focus ui area 0 sty.refl_r 0x20 0x80 0x80 0x0 0x40;
 
     (* Keys *)
     let result =
@@ -3209,7 +3222,7 @@ and draw_item ui sty owner xl xr y xmax ymin ymax vscroll = function
       let next = if n <= nmin then [] else [string_of_int (n - 1)] in
       Edit.set_history ed prev next;
       ignore
-        (rich_edit_text ui owner' area (edit_style sty) false color `Regular ed);
+      (rich_edit_text ui owner' area (edit_style sty) false color `Regular ed);
       if ed.focus then f ed;
       if s <> ed.text && valid () then
         g (int_of_string ed.text)

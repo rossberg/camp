@@ -93,7 +93,7 @@ val wheel : t -> area -> float * float
 (* Focus *)
 
 val focus : t -> area -> int -> unit
-val mouse_focus : t -> area -> int -> int -> int -> int -> int -> unit
+val mouse_focus : t -> area -> int -> int -> int -> int -> int -> int -> int -> unit
 
 (* Window *)
 

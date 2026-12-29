@@ -1238,7 +1238,7 @@ struct
     let full () =
       Ui.mouse g.ui "zoom" area `Left && Api.Mouse.is_double_click `Left
     let drag () = Ui.drag g.ui "zoom" area (1, 1)
-    let refl () = Ui.mouse_focus g.ui area (control_h g) 0x30 0x0 0x0 0
+    let refl () = Ui.mouse_focus g.ui area 0 (control_h g) 0x30 0x0 0x0 0x0 0x0
   end
 
 
