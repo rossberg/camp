@@ -10,8 +10,11 @@ With Library pane
 ![Cover Wall](library-covers.png)  
 Library with wall of covers
 
-![Live](animation.gif)  
+![Visualisations](animation.gif)  
 Control pane live, cycling through visualisations
 
 ![Fullscreen](fullscreen.gif)  
-Fullscreen visualisation (downscaled)
+Fullscreen visualisation (downscaled GIF)
+
+![Resize](resize.gif)
+Dynamic U.I. resizing (downscaled GIF)
