@@ -13,5 +13,5 @@ Library with wall of covers
 ![Live](animation.gif)  
 Control pane live, cycling through visualisations
 
-![Fullscreen](fullscreen.mp4)
+https://github.com/rossberg/camp/blob/master/img/fullscreen.mp4
 Fullscreen visualisation
