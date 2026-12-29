@@ -10,11 +10,8 @@ With Library pane
 ![Cover Wall](library-covers.png)  
 Library with wall of covers
 
-![Oscilloscope](oscilloscope.png)  
-Control pane with oscilloscope
-
-![Spectrum Analyser](spectrum.png)  
-Control pane with spectrum analyser
-
 ![Live](animation.gif)  
-Control pane live, cycling through visualisations (GIF reduced to 15 FPS)
+Control pane live, cycling through visualisations
+
+![Fullscreen](fullscreen.mp4)
+Fullscreen visualisation
