@@ -1,6 +1,7 @@
 === 0.9.10 (WIP) ===
 
 Library:
+- [chg] Show Artists view left of Tracks view when Albums view is closed
 - [fix] Playlist repair was ignored when it had only hand-picked replacements
 - [fix] Focus, coloring, reverting of edit popup for custom table columns
 - [fix] Unicode normalisation differences in playlist repair functionality

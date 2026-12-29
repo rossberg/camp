@@ -1238,8 +1238,8 @@ let adjust_views (st : state) (sec : section) =
   let show_artists = have_dir && views.artists.shown <> None in
   let show_albums = have_dir && views.albums.shown <> None in
   let show_tracks = not have_dir || views.tracks.shown <> None in
-  geo.right_shown.(sec.index) <- show_artists && show_albums;
-  geo.lower_shown.(sec.index) <- show_tracks && (show_artists || show_albums);
+  geo.right_shown.(sec.index) <- show_artists && (show_albums || show_tracks);
+  geo.lower_shown.(sec.index) <- show_albums && show_tracks;
 
   Geometry.apply_view_geo geo sec.index
     (views.divider_width, views.divider_height)
@@ -1270,6 +1270,43 @@ let run_views (st : state) (sec : section) =
   Geometry.apply_view_geo geo sec.index
     (views.divider_width, views.divider_height);
 *)
+
+  (* Dividers *)
+  if geo.right_shown.(sec.index) then
+  (
+    let left_width', _ =
+      SectionUi.View.Divider.right geo.left_widths.(sec.index)
+        (Geometry.left_min_w geo) (Geometry.left_max_w geo sec.index)
+    in
+    (* Possible drag of divider: update pane width *)
+    if left_width' <> geo.left_widths.(sec.index) then
+    (
+      geo.left_widths.(sec.index) <- left_width';
+      let abs_width, _ = Geometry.abstract_view_geo geo sec.index in
+      let views = dir.observer.(sec.index).views in
+      views.divider_width <- abs_width;
+      Library.touch_views views;
+      Library.save_dir sec dir;
+    )
+  );
+
+  if geo.lower_shown.(sec.index) then
+  (
+    let upper_height', _ =
+      SectionUi.View.Divider.lower geo.upper_heights.(sec.index)
+        (Geometry.upper_min_h geo) (Geometry.upper_max_h geo sec.index)
+    in
+    (* Possible drag of divider: update pane height *)
+    if upper_height' <> geo.upper_heights.(sec.index) then
+    (
+      geo.upper_heights.(sec.index) <- upper_height';
+      let _, abs_height = Geometry.abstract_view_geo geo sec.index in
+      let views = dir.observer.(sec.index).views in
+      views.divider_height <- abs_height;
+      Library.touch_views views;
+      Library.save_dir sec dir;
+    )
+  );
 
   (* Artists view *)
   if show_artists then
@@ -1329,25 +1366,6 @@ let run_views (st : state) (sec : section) =
       (fun (album : Data.album) -> album.path) text_of color_of
       (fun lib -> sec.tracks.entries) (fun lib _ -> sec.tracks.entries)
       true false (fun album -> Some (Popup.Album album)) Run_view.albums_view;
-
-    (* Divider *)
-    if geo.right_shown.(sec.index) then
-    (
-      let left_width', _ =
-        SectionUi.View.Divider.right geo.left_widths.(sec.index)
-          (Geometry.left_min_w geo) (Geometry.left_max_w geo sec.index)
-      in
-      (* Possible drag of divider: update pane width *)
-      if left_width' <> geo.left_widths.(sec.index) then
-      (
-        geo.left_widths.(sec.index) <- left_width';
-        let abs_width, _ = Geometry.abstract_view_geo geo sec.index in
-        let views = dir.observer.(sec.index).views in
-        views.divider_width <- abs_width;
-        Library.touch_views views;
-        Library.save_dir sec dir;
-      )
-    );
   );
 
   (* Tracks view *)
@@ -1390,7 +1408,8 @@ let run_views (st : state) (sec : section) =
 
     run_view st sec
       SectionUi.View.(
-        if geo.lower_shown.(sec.index) then Lower.view else Left.view)
+        if geo.lower_shown.(sec.index) then Lower.view else
+        if geo.right_shown.(sec.index) then Right.view else Left.view)
       sec.tracks busy_tracks busy_tracks
       Library.refresh_tracks_is_busy ignore
       Library.reorder_tracks views.tracks views
@@ -1402,25 +1421,6 @@ let run_views (st : state) (sec : section) =
 
     (* Playlist file drag & drop *)
     Run_view.external_drop_on_tracks st sec;
-
-    (* Divider *)
-    if geo.lower_shown.(sec.index) then
-    (
-      let upper_height', _ =
-        SectionUi.View.Divider.lower geo.upper_heights.(sec.index)
-          (Geometry.upper_min_h geo) (Geometry.upper_max_h geo sec.index)
-      in
-      (* Possible drag of divider: update pane height *)
-      if upper_height' <> geo.upper_heights.(sec.index) then
-      (
-        geo.upper_heights.(sec.index) <- upper_height';
-        let _, abs_height = Geometry.abstract_view_geo geo sec.index in
-        let views = dir.observer.(sec.index).views in
-        views.divider_height <- abs_height;
-        Library.touch_views views;
-        Library.save_dir sec dir;
-      )
-    );
   )
 
 
