@@ -1,4 +1,22 @@
-=== 0.9.10 (WIP) ===
+=== 1.0.0 (2026-12-31) ===
+
+If you have tried an earlier version, these are the highlights of what changed
+since 0.9.0:
+
+* Seamless continuous scaling of the whole UI by resizing the main pane
+* Fullscreen and zoomed visualisations, including a new turntable one
+* Proper Settings dialogue instead of hand-editing the config file
+* More powerful and interactive playlist repair functionality
+* Web search hooks in album and track context menus
+* Extensions to the Library's search query language
+* Custom library view columns with values synthesised from queries
+* Support for non-English keyboard layouts
+* On Mac, properly integrate with Dock and Finder
+* On Linux with KDE, support .desktop files
+* Many UI tweaks and optimisations
+* Many bugs fixed, and probably many new ones introduced
+
+This release only has a few tweaks and fixes.
 
 Library:
 - [chg] Show Artists view left of Tracks view when Albums view is closed
@@ -41,7 +59,7 @@ Library:
 - [fix] Snap-back when moving view divider towards the right or bottom edge
 
 Visualisations:
-- [new] Visual feedback when changing volume
+- [new] Visual feedback when changing volume in fullscreen
 
 UI:
 - [chg] Visual separators between panes
@@ -179,7 +197,7 @@ Library:
 - [fix] Fix audio drops from some expensive library/playlist ops
 
 UI:
-- [chg] Readjust window geometry when changing UI scaling
+- [chg] Re-adjust window geometry when changing UI scaling
 
 
 === 0.9.4 (2026-03-12) ===

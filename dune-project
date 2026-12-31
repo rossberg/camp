@@ -12,7 +12,7 @@
 
 (package
   (name camp)
-  (version 0.9.10)
+  (version 1.0.0)
   (synopsis "Camp music player")
   (description "A portable music player in the Winamp tradition")
   (depends
