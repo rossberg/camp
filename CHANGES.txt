@@ -1,3 +1,9 @@
+=== 1.0.1 (WIP) ===
+
+Library:
+- [fix] Don't show "separator" as Title for playlist separators
+
+
 === 1.0.0 (2026-12-31) ===
 
 If you have tried an earlier version, these are the highlights of what changed

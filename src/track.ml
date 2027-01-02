@@ -77,11 +77,14 @@ let of_m3u_item (item : M3u.item) =
     track.status <- `Invalid;
   Option.iter (fun (info : M3u.info) ->
     Option.iter (fun (artist, title) ->
-      let meta = Meta.meta track.path None in
-      track.meta <- Some {meta with artist; title; length = float info.time}
+      if artist <> "" || title <> "" then
+      (
+        let meta = Meta.meta track.path None in
+        track.meta <- Some {meta with artist; title; length = float info.time}
+      )
     ) (meta_of_fields (fields_of_name info.title))
   ) item.info;
-  if track.meta = None then
+  if track.meta = None && not (M3u.is_separator track.path) then
   (
     Option.iter (fun (artist, title) ->
       let meta = Meta.meta track.path None in

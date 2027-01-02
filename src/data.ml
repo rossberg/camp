@@ -347,7 +347,7 @@ let fields_of_name name =
 
 let fields_of_path path =
   if M3u.is_separator path then
-    [""; name_separator; name_separator]
+    []
   else
     fields_of_name File.(remove_extension (name path))
 
@@ -469,7 +469,6 @@ let name_attr_string' attr path meta =
   let s = nonempty name_attr_string meta attr in
   wrap_string path "" @@
   if s <> "" then s else
-  if M3u.is_separator path then "" else
   match pos_artist_title (fields_of_path path) with
   | Some (_, artist, title) -> artist ^ " - " ^ title
   | None when attr = `Name ->
