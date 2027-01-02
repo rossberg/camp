@@ -607,7 +607,7 @@ field. And this works even with playlists.
   - #playlist - path of playlist (only non-empty for playlist entries)
   - #pos - position in playlist (only meaningful for playlist entries)
   - #fileexists - true for track files that are not missing
-  - #filetime - the modification time of a track's file
+  - #filedate - the modification time of a track's file
   - #filesize - the size of a track's file (in bytes)
   - #filename - the name of a track's file
   - #fileext - the extension of a track's file
@@ -684,7 +684,7 @@ field. And this works even with playlists.
   +----------------------------------------
   | Novelty
   +----------------------------------------
-  | #if(#filetime > #now - 30d, NEW, "")
+  | #if(#filedate > #now - 30d, NEW, "")
   +----------------------------------------
 
 
